@@ -82,7 +82,7 @@ $V tap --desc "Add expense"             # substring of accessibilityLabel; waits
 $V tap --desc "Save" --exact            # whole-string match
 $V tap --any "Grocery" --index 1        # text or desc, second match
 $V tap --id "permission_deny_button"    # resource-id substring (system dialogs, "chart-plot")
-$V wait --text "Remaining today" --timeout 30
+$V wait --any "Remaining today" --timeout 30
 $V gone --text "New expense"
 $V tap --desc "Email address" && $V type "verify@example.com"   # focus, then type
 $V key BACK                              # closes the soft keyboard (or goes back if none is open)

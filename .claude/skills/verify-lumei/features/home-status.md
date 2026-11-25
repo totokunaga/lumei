@@ -26,17 +26,19 @@ Preconditions:
 - Signed in and setup finished with known numbers so the allowance is predictable: in [Setup](./setup.md), income `Salary` 3000, fixed expense `Rent` 1000, saving target 500 (USD), so the budget is 1,500.00.
 - `$V doctor` is all OK.
 
-- **Today.** On Home, run `$V wait --text "Remaining today"` and `$V ui --save dsh-today`. The allowance is `floor(1500.00 / days left)` to the cent (BR-CALC-03; days left from `Remaining this period (N days)`), and Spent today is $0.00.
+- **Today.** On Home, run `$V wait --any "Remaining today"` (with a budget the card is one `ViewGroup desc="Remaining today: $250.00"`, so `--text` finds nothing) and `$V ui --save dsh-today`. The allowance is `floor(1500.00 / days left)` to the cent (BR-CALC-03; days left from `Remaining this period (N days)`), and Spent today is $0.00.
 - **Live update.** Record an expense of 12.50 ([Record an expense](./record-expense.md)). Within a second `Spent today` reads $12.50 and `Remaining today` drops by 12.50; the allowance is unchanged.
 - **Cards.** Swipe the card left twice: `$V swipe 1100 900 200 900 300` each time, then `$V wait --text "Remaining this week"` and `$V wait --text "Remaining this period"`.
 - **Summary.** Tap the period card (`$V tap --desc "Period details"`). The summary rows show income $3,000.00, fixed $1,000.00, target $500.00, spent $12.50, budget left $1,487.50.
 - **Chart.** `$V wait --id "chart-plot"`; `$V ui` shows its text summary (`… under today's spending limit`).
+- **Tap a day (BR-CHT-04).** In the whole-period view (`Button desc="Show the whole period"` selected, `s`), tapping the plot opens nothing: `adb -s emulator-5584 shell input tap <x> <y>` inside `ViewGroup id="chart-plot"` (bounds about `[125, 1136, 1156, 1586]`) leaves Home showing. Then `$V tap --desc "Show the last 5 days" --exact`; five date labels (`Nov 21` … `Nov 25`) appear under the plot, one per equal column. Tap the centre of the rightmost fifth of `chart-plot`'s bounds (today) and `$V wait --text "Spent this day"`: the day sheet is headed `Today` (`Yesterday` for the fourth column) with `ViewGroup desc="Spent this day: $12.50"`, `desc="Spent so far: $12.50"`, `desc="Limit by this day: $1,250.00"` (the limit matches the chart's `against a limit of … by today`; it grows by budget / period days each day), then the day's expense rows, or `No expenses on this day.`. `$V tap --desc "Close" --exact` returns to Home. The view choice is remembered.
 - **Overspent.** Record 2,000.00 as one expense. `Over for this period` shows `-$512.50`, and the allowance shows $0.00 (BR-DSH-02).
 - **Proof.** `shot` and `ui --save` after each step; the expected values above are the assertions.
 
 ## Gotchas
 
-- Not yet driven end to end by this skill: the handles come from `en.json` and the screen code. Fix any that differ on the first run and note it here.
+- Driven on 2026-11-25 for Today, the live update, the chart summary, and BR-CHT-04's day tap (evidence `~/.cache/lumei-verify/evidence/20261125-160906/`, `cht-*`). Cards, summary, categories card, filters, and overspent aren't driven yet; their handles come from `en.json`.
+- The chart's day columns aren't in the UI tree; tap by coordinates from `chart-plot`'s bounds. `chart-plot` shows `C` (clickable) in both views, so the flag doesn't prove the whole-period view responds; the screen after the tap does.
 - Skia draws the chart, so bars and lines aren't in the UI tree; assert the chart through its accessibility summary text, and use `shot` for the picture.
 - Numbers count up to their new value; `wait` for the final text rather than reading the first dump after a save.
 - Days left depend on today's date and the start day; compute expected values from the `Remaining this period (N days)` label, not a hard-coded number.
