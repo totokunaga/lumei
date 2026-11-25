@@ -18,8 +18,8 @@ func (*APIController) GetHealth(ctx *gin.Context) {
 }
 
 // GetHealthFull is a readiness check running every registered health check.
-// Only a failing critical check answers 503: the others fail individual
-// features rather than the whole service, so they report "degraded".
+// Only a failing critical check makes it answer 503. The other checks cover
+// single features, not the whole service, so their failures report "degraded".
 func (a *APIController) GetHealthFull(ctx *gin.Context) {
 	reqCtx := ctx.Request.Context()
 

@@ -1,6 +1,6 @@
 -- Migration Up
 -- Description: Create the default category sets a new account starts with
--- (BR-CAT-01, BR-CAT-07). The rows are seed data, not user data: setup copies
+-- (BR-CAT-01, BR-CAT-07). The rows are seed data, not user data. Setup copies
 -- a set into the user's own categories, so changing a set later affects only
 -- accounts set up after the change.
 

@@ -47,7 +47,7 @@ func newLogger(w io.Writer, cfg config.LogConfig) *slog.Logger {
 					a.Value = slog.StringValue(t.UTC().Format("2006-01-02T15:04:05.000Z07:00"))
 				}
 			}
-			// Backstop so a stray log call cannot leak a secret.
+			// This is a backstop, so a stray log call can't leak a secret.
 			if isSensitiveKey(a.Key) {
 				a.Value = slog.StringValue(redactedMarker)
 			}

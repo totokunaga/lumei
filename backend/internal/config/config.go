@@ -92,8 +92,8 @@ type RDBConfig struct {
 	ConnMaxIdleTime  time.Duration `env:"RDB_CONN_MAX_IDLE_TIME" envDefault:"10m"`
 	StatementTimeout time.Duration `env:"RDB_STATEMENT_TIMEOUT" envDefault:"10s"`
 
-	// ConnectTimeout bounds the initial connect and ping at startup, so an
-	// unreachable database fails the start fast.
+	// ConnectTimeout bounds the initial connect and ping at startup, so the
+	// server fails to start quickly when the database is unreachable.
 	ConnectTimeout time.Duration `env:"RDB_CONNECT_TIMEOUT" envDefault:"5s"`
 }
 
@@ -146,7 +146,7 @@ type LogConfig struct {
 
 // AuthConfig holds sign-in and session configuration.
 type AuthConfig struct {
-	// SessionTTL is how long a session lasts after its last use: each
+	// SessionTTL is how long a session lasts after its last use. Each
 	// refresh extends it by this much (BR-ACC-03). It is the lifetime of the
 	// refresh token.
 	SessionTTL time.Duration `env:"AUTH_SESSION_TTL" envDefault:"2160h"`
@@ -176,7 +176,7 @@ type AuthConfig struct {
 	AppleClientIDs []string `env:"AUTH_APPLE_CLIENT_IDS" envSeparator:","`
 	// AppleWebClientIDs are the Services IDs of Sign in with Apple's web flow,
 	// which Android uses (BR-ACC-01). Their tokens are accepted too, but only
-	// with the nonce the app made, as the app gets them through a link
+	// with the nonce the app made. The app gets them through a link that
 	// another app could also receive. Empty disables Apple sign-in on Android.
 	AppleWebClientIDs []string `env:"AUTH_APPLE_WEB_CLIENT_IDS" envSeparator:","`
 	// AppleAppRedirectURL is the app link POST /auth/apple/callback sends
@@ -195,7 +195,7 @@ type AuthConfig struct {
 	GoogleJWKSURL string `env:"AUTH_GOOGLE_JWKS_URL" envDefault:"https://www.googleapis.com/oauth2/v3/certs"`
 
 	// DevSignIn enables the "dev" provider, which signs in as any email
-	// without proof. Only for local development: never enable it in a
+	// without proof. It is only for local development. Never enable it in a
 	// deployed environment.
 	DevSignIn bool `env:"AUTH_DEV_SIGN_IN" envDefault:"false"`
 

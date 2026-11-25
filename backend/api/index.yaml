@@ -16,11 +16,11 @@ paths:
       summary: Return Sign in with Apple's web result to the app
       description: |-
         Receives the result of Sign in with Apple's web flow, which Android uses
-        (BR-ACC-01), and sends it on to the app: a `303` to the app's link with
-        `code`, `id_token`, `state`, and `error` in the query, whichever Apple
-        sent. It checks nothing itself: the app checks `state`, and signs in with
-        `POST /auth/sign-in` and its nonce. It is the `redirect_uri` registered
-        for the Services ID.
+        (BR-ACC-01), and sends it on to the app. It answers with a `303` to the
+        app's link, with whichever of `code`, `id_token`, `state`, and `error`
+        Apple sent in the query. It checks nothing itself. The app checks
+        `state`, then signs in with `POST /auth/sign-in` and its nonce. This
+        route is the `redirect_uri` registered for the Services ID.
       parameters: []
       responses:
         '303':
@@ -246,8 +246,8 @@ paths:
         Deletes the signed-in user's account (BR-ACC-05). It first revokes the
         app's access to every Apple and Google sign-in linked to the account,
         then permanently deletes the account and all of its data: every
-        session, sign-in, and synced record, including expense locations. Every
-        device is signed out: refreshing its tokens fails, and so does pushing
+        session, sign-in, and synced record, including expense locations. This
+        signs out every device. Refreshing its tokens fails, and so does pushing
         changes, even with an access token issued before.
 
         Errors: 503 `revocation_unavailable` when Apple or Google can't revoke
@@ -511,7 +511,7 @@ components:
           example: invalid_id_token
         message:
           type: string
-          description: "A description for developers. Don't show it to users: it isn't translated."
+          description: A description for developers. It isn't translated, so don't show it to users.
       description: An error the client can act on.
     ExpenseRow:
       type: object
@@ -626,7 +626,7 @@ components:
           type: string
           nullable: true
           description: The optional description, e.g. "Aki paid back dinner".
-      description: 'Extra income: money that arrives unplanned on a day (BR-INC-06).'
+      description: Extra income, money that arrives unplanned on a day (BR-INC-06).
     FixedExpenseRow:
       type: object
       required:
@@ -835,7 +835,7 @@ components:
           example: 42
         has_more:
           type: boolean
-          description: 'True when more rows are waiting: pull again with the new cursor.'
+          description: True when more rows are waiting. Pull again with the new cursor.
     PushOutcome:
       type: string
       enum:
@@ -945,7 +945,7 @@ components:
         access_token:
           type: string
           description: |-
-            A JWT that authenticates requests: send it as
+            A JWT that authenticates requests. Send it as
             `Authorization: Bearer <access_token>`. It is valid for 15 minutes.
         access_token_expires_at:
           type: string
@@ -1001,7 +1001,7 @@ components:
         period_start_day:
           type: integer
           format: int32
-          description: The day of the month periods start on, 1–31 (BR-PER-01).
+          description: The day of the month periods start on, 1 to 31 (BR-PER-01).
           example: 25
         big_purchase_spread:
           type: string
@@ -1021,7 +1021,7 @@ components:
             added the days before the new start to it (BR-PER-05); null otherwise.
             Older app versions leave it out.
           example: '2026-12-31'
-      description: "The account's settings: one row, whose ID is the user ID."
+      description: The account's settings. There is one row, and its ID is the user ID.
     SignInProvider:
       type: string
       enum:
@@ -1050,8 +1050,8 @@ components:
             The one-time code the provider returned with the ID token: Apple's
             `authorizationCode`, or Google's `serverAuthCode`. The server trades it
             for a token that revokes the app's access to this sign-in when the
-            account is deleted (BR-ACC-05). Optional: without it, or if the trade
-            fails, the sign-in still succeeds.
+            account is deleted (BR-ACC-05). It is optional. Without it, or if the
+            trade fails, the sign-in still succeeds.
         nonce:
           type: string
           description: |-

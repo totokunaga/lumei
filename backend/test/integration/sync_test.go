@@ -49,10 +49,10 @@ func expenseVersions() (expense, edited, deleted syncRow) {
 	return expense, edited, deleted
 }
 
-// pushThen builds the rows of a case, sends the earlier ones in their own
-// pushes, as other syncs would, then returns the push of the rest to test,
-// with the outcomes it must get. Building the rows per case keeps their IDs
-// unique to it.
+// pushThen builds the rows of a case and sends the earlier ones in their own
+// pushes, as other syncs would. It then returns the push of the rest to test,
+// with the outcomes that push must get. Building the rows per case keeps their
+// IDs unique to it.
 func pushThen(
 	build func() (earlier [][]syncRow, rows []syncRow),
 	want ...string,
@@ -71,8 +71,8 @@ func pushThen(
 }
 
 // pushCategoriesThenPull builds a case that pushes each batch of categories
-// in its own push, as separate syncs would, then pulls everything and
-// requires each category's stored name, by its index in the batches.
+// in its own push, as separate syncs would. The case then pulls everything
+// and requires each category's stored name, by its index in the batches.
 func pushCategoriesThenPull(
 	batches [][]syncRow,
 	want []string,
@@ -109,10 +109,10 @@ func pushCategoriesThenPull(
 	}
 }
 
-// pushCategoryBatches builds the rows of a case, sends each batch in its own
-// push, as separate syncs would, then pulls every change, requiring the
-// latest version of the category with the ID build returns to have want's
-// fields (BR-CAT-05).
+// pushCategoryBatches builds the rows of a case and sends each batch in its
+// own push, as separate syncs would. It then pulls every change. It requires
+// the latest version of the category with the ID that build returns to have
+// want's fields (BR-CAT-05).
 func pushCategoryBatches(
 	build func() (batches [][]syncRow, categoryID string),
 	want syncRow,
@@ -178,11 +178,11 @@ func TestPushChanges(t *testing.T) {
 	tooLate := now.Add(10 * time.Minute).UnixMilli()
 	soonEnough := now.Add(4 * time.Minute).UnixMilli()
 	period := newRowID()
-	// Never stored: every case that stores it changes its ID first.
+	// No case stores this expense as is. Every case that stores it changes its ID first.
 	expense, _, _ := expenseVersions()
 
-	// Rows each failing one validation rule, so each is rejected as invalid_row
-	// and never stored.
+	// Each of these rows fails one validation rule. The API rejects each one
+	// as invalid_row and never stores it.
 	invalid := []syncRow{
 		expense.with(syncRow{"id": newRowID(), "amount": 0}), // BR-EXP-08
 		expense.with(syncRow{"id": newRowID(), "date": "2026-02-30"}),
@@ -522,7 +522,7 @@ func TestPullChanges(t *testing.T) {
 
 				deleted := other.with(syncRow{"updated_at": syncBaseTime + 1, "deleted_at": syncBaseTime + 1})
 				push(t, ts, session.AccessToken, edited, deleted)
-				push(t, ts, session.AccessToken, edited) // superseded: no new change
+				push(t, ts, session.AccessToken, edited) // superseded, so no new change
 				return pullReq(session.AccessToken, cursor), assertBody(pulled{
 					Rows: normalized(t, edited, deleted), Cursor: 4,
 				})
@@ -534,7 +534,7 @@ func TestPullChanges(t *testing.T) {
 			prepare: pushCategoriesThenPull([][]syncRow{
 				{namedCategory("Coffee", syncBaseTime)},
 				{namedCategory(" coffee ", syncBaseTime)},
-				// Two in one push: the second sees the first.
+				// Two rows in one push. The server applies them in order.
 				{namedCategory("Coffee", syncBaseTime), namedCategory("Tea", syncBaseTime)},
 			}, []string{"Coffee", "coffee (2)", "Coffee (3)", "Tea"}),
 			expectedStatus: http.StatusOK,
@@ -644,7 +644,7 @@ func TestPullChanges(t *testing.T) {
 
 				session := newGoogleSession(t, ts)
 				expense, _, _ := expenseVersions()
-				// Rows of two tables, so the pages merge them.
+				// The rows come from two tables, so each page holds rows of both.
 				category := categorySyncRow(newRowID(), syncBaseTime)
 				for batch := range 3 {
 					rows := make([]syncRow, 200)

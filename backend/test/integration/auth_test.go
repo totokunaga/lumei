@@ -183,7 +183,7 @@ func TestSignIn(t *testing.T) {
 
 				email := uniqueEmail()
 				first := signIn(t, ts, generated.Google, idp.sign(googleToken(newSubject(), email)))
-				// In upper case: an email matches in any case.
+				// The email is in upper case, because an email matches in any case.
 				apple := appleToken(newSubject(), strings.ToUpper(email))
 				return signInReq(generated.Apple, idp.sign(apple)), assertSessionUser(first.User.Id, true)
 			},
@@ -468,8 +468,8 @@ func TestSignOut(t *testing.T) {
 			prepare: func(t *testing.T, _ *TestServer) (req, func(*testing.T, response)) {
 				t.Helper()
 
-				// The access token needs no database, so the request reaches
-				// the deletion, which does.
+				// Checking the access token needs no database. So the request
+				// reaches the deletion, which needs the database.
 				return signOutReq(signAccessToken(t, validAccessToken(uniqueEmail()))),
 					assertErrorCode("internal_error")
 			},

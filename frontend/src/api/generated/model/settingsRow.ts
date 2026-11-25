@@ -9,7 +9,7 @@ import type { SettingsRowBigPurchaseSpread } from './settingsRowBigPurchaseSprea
 import type { SettingsRowTable } from './settingsRowTable';
 
 /**
- * The account's settings: one row, whose ID is the user ID.
+ * The account's settings. There is one row, and its ID is the user ID.
  */
 export interface SettingsRow {
   table: SettingsRowTable;
@@ -26,7 +26,7 @@ export interface SettingsRow {
   region: string;
   /** The account currency (BR-SET-03), an ISO 4217 code. It can't change (BR-SET-04). */
   currency: string;
-  /** The day of the month periods start on, 1–31 (BR-PER-01). */
+  /** The day of the month periods start on, 1 to 31 (BR-PER-01). */
   period_start_day: number;
   /** How big purchases are spread (BR-SET-05). */
   big_purchase_spread: SettingsRowBigPurchaseSpread;

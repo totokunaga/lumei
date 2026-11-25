@@ -51,8 +51,8 @@ func (a *APIController) SignIn(ctx *gin.Context) {
 }
 
 // AppleCallback sends Sign in with Apple's web result on to the app
-// (BR-ACC-01). The link it redirects to comes from the config, never from
-// the request, so it can't send anyone elsewhere.
+// (BR-ACC-01). The link it redirects to comes from the config, never from the
+// request, so it can't redirect to any other site.
 func (a *APIController) AppleCallback(ctx *gin.Context) {
 	query := url.Values{}
 	for _, field := range []string{"code", "id_token", "state", "error"} {

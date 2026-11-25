@@ -57,7 +57,7 @@ type HealthReport struct {
 	Checks []HealthCheckResult
 }
 
-// HealthChecker defines the interface for checking every dependency.
+// HealthChecker checks every dependency.
 type HealthChecker interface {
 	Check(ctx context.Context) HealthReport
 }

@@ -9,7 +9,7 @@ import type { User } from './user';
 
 export interface SessionResponse {
   /**
-   * A JWT that authenticates requests: send it as
+   * A JWT that authenticates requests. Send it as
    * `Authorization: Bearer <access_token>`. It is valid for 15 minutes.
    */
   access_token: string;

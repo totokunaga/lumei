@@ -286,7 +286,7 @@ type ErrorResponse struct {
 	// `unauthenticated`.
 	Code string `json:"code"`
 
-	// Message A description for developers. Don't show it to users: it isn't translated.
+	// Message A description for developers. It isn't translated, so don't show it to users.
 	Message string `json:"message"`
 }
 
@@ -326,7 +326,7 @@ type ExpenseRow struct {
 // ExpenseRowTable defines model for ExpenseRow.Table.
 type ExpenseRowTable string
 
-// ExtraIncomeRow Extra income: money that arrives unplanned on a day (BR-INC-06).
+// ExtraIncomeRow Extra income, money that arrives unplanned on a day (BR-INC-06).
 type ExtraIncomeRow struct {
 	// Amount Greater than 0 (BR-EXP-08).
 	Amount int64 `json:"amount"`
@@ -453,7 +453,7 @@ type PullResponse struct {
 	// Cursor Send as `since` in the next pull.
 	Cursor int64 `json:"cursor"`
 
-	// HasMore True when more rows are waiting: pull again with the new cursor.
+	// HasMore True when more rows are waiting. Pull again with the new cursor.
 	HasMore bool `json:"has_more"`
 
 	// Rows The user's rows changed after `since`, oldest change first, deleted ones included.
@@ -526,7 +526,7 @@ type SavingTargetRowTable string
 
 // SessionResponse defines model for SessionResponse.
 type SessionResponse struct {
-	// AccessToken A JWT that authenticates requests: send it as
+	// AccessToken A JWT that authenticates requests. Send it as
 	// `Authorization: Bearer <access_token>`. It is valid for 15 minutes.
 	AccessToken string `json:"access_token"`
 
@@ -542,7 +542,7 @@ type SessionResponse struct {
 	User User `json:"user"`
 }
 
-// SettingsRow The account's settings: one row, whose ID is the user ID.
+// SettingsRow The account's settings. There is one row, and its ID is the user ID.
 type SettingsRow struct {
 	// BigPurchaseSpread How big purchases are spread (BR-SET-05).
 	BigPurchaseSpread SettingsRowBigPurchaseSpread `json:"big_purchase_spread"`
@@ -561,7 +561,7 @@ type SettingsRow struct {
 	// Older app versions leave it out.
 	NextPeriodEnd *string `json:"next_period_end,omitempty"`
 
-	// PeriodStartDay The day of the month periods start on, 1–31 (BR-PER-01).
+	// PeriodStartDay The day of the month periods start on, 1 to 31 (BR-PER-01).
 	PeriodStartDay int32 `json:"period_start_day"`
 
 	// Region The region of the default categories (BR-SET-06), e.g. `jp`.
@@ -589,8 +589,8 @@ type SignInRequest struct {
 	// AuthorizationCode The one-time code the provider returned with the ID token: Apple's
 	// `authorizationCode`, or Google's `serverAuthCode`. The server trades it
 	// for a token that revokes the app's access to this sign-in when the
-	// account is deleted (BR-ACC-05). Optional: without it, or if the trade
-	// fails, the sign-in still succeeds.
+	// account is deleted (BR-ACC-05). It is optional. Without it, or if the
+	// trade fails, the sign-in still succeeds.
 	AuthorizationCode *string `json:"authorization_code,omitempty"`
 
 	// IdToken The ID token Sign in with Apple or Google returned to the app. For `dev`,

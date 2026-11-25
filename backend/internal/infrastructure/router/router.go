@@ -78,9 +78,9 @@ func (r *Router) setup() {
 	})
 }
 
-// Handler returns the fully configured gin engine with middlewares and routes
-// registered. It lets integration tests exercise the production wiring without
-// binding a TCP listener.
+// Handler returns the gin engine with its middlewares and routes registered.
+// Integration tests use it to test the production wiring without binding a TCP
+// listener.
 func (r *Router) Handler() http.Handler {
 	r.setup()
 	return r.engine
@@ -97,8 +97,8 @@ func (r *Router) Run(ctx context.Context) error {
 		IdleTimeout:  r.cfg.IdleTimeout,
 	}
 
-	// setup wires the Logging middleware, which reads the per-request context;
-	// there is no context to inherit at wiring time.
+	// setup adds the Logging middleware, which reads the per-request context.
+	// There is no context to inherit when setup runs.
 	//nolint:contextcheck // see comment above.
 	r.setup()
 

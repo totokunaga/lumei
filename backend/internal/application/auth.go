@@ -35,8 +35,8 @@ var (
 	// a bad signature, the wrong issuer or audience, or an expired token.
 	ErrInvalidIDToken = errors.New("invalid ID token")
 	// ErrEmailNotVerified is returned when the provider doesn't report the
-	// email address as verified. Such sign-ins are rejected, so every account
-	// has a verified email to match on (BR-ACC-07).
+	// email address as verified. The API rejects such sign-ins, so every
+	// account has a verified email to match on (BR-ACC-07).
 	ErrEmailNotVerified = errors.New("email address not verified by the provider")
 	// ErrUnauthenticated is returned for a request without a valid session.
 	ErrUnauthenticated = errors.New("not signed in")
@@ -45,9 +45,9 @@ var (
 	// ErrConflict is returned by repositories when a write breaks a unique
 	// constraint, e.g. a concurrent sign-in created the same user first.
 	ErrConflict = errors.New("conflicting write")
-	// ErrAccountGone is returned by repositories when a write refers to a
-	// user that no longer exists: the account was deleted (BR-ACC-05) while
-	// an access token issued before still works.
+	// ErrAccountGone is returned by repositories when a write refers to a user
+	// that no longer exists. The account was deleted (BR-ACC-05), but an access
+	// token issued before the deletion still works.
 	ErrAccountGone = errors.New("the account no longer exists")
 )
 
@@ -64,8 +64,9 @@ type Identity struct {
 	Subject       string
 	Email         string
 	EmailVerified bool
-	// ClientID is the app's client ID the ID token was issued to (its
-	// audience). Revoking the sign-in later needs it (BR-ACC-05).
+	// ClientID is the app's client ID that the ID token was issued to, which is
+	// the token's audience. The API needs it to revoke the sign-in later
+	// (BR-ACC-05).
 	ClientID string
 }
 
@@ -88,18 +89,18 @@ type StoredSession struct {
 	// Current is false when the token that found the session is the one the
 	// last refresh replaced.
 	Current bool
-	// RotatedAt is when the refresh token was last replaced; zero if never.
+	// RotatedAt is when the refresh token was last replaced. It is zero if the
+	// token was never replaced.
 	RotatedAt time.Time
 }
 
-// Principal is the signed-in user a request acts for, as its access token
-// says.
+// Principal is the signed-in user that a request's access token names.
 type Principal struct {
 	User      User
 	SessionID uuid.UUID
 }
 
-// AccessClaims is what an access token says about its bearer.
+// AccessClaims holds the claims an access token carries about its bearer.
 type AccessClaims struct {
 	UserID    uuid.UUID
 	Email     string
@@ -119,9 +120,9 @@ type AccessTokenIssuer interface {
 // IdentityVerifier verifies ID tokens from the sign-in providers.
 type IdentityVerifier interface {
 	// Verify checks idToken for provider and returns the identity it carries.
-	// With a nonce, the token must carry its SHA-256 hash; a token from
-	// Apple's web flow must have one. It returns ErrUnsupportedProvider or an
-	// error wrapping ErrInvalidIDToken.
+	// If nonce is set, the token must carry the nonce's SHA-256 hash. A token
+	// from Apple's web flow must carry a nonce hash. Verify returns
+	// ErrUnsupportedProvider or an error wrapping ErrInvalidIDToken.
 	Verify(ctx context.Context, provider Provider, idToken, nonce string) (Identity, error)
 }
 
@@ -131,8 +132,9 @@ type UserRepository interface {
 	FindByIdentity(ctx context.Context, provider Provider, subject string) (User, error)
 	// FindByEmail returns the user with the email address, or ErrNotFound.
 	FindByEmail(ctx context.Context, email string) (User, error)
-	// CreateWithIdentity creates a user and links the identity to it, both or
-	// neither. It returns ErrConflict if the email or identity is taken.
+	// CreateWithIdentity creates a user and links the identity to it. It writes
+	// both or neither. It returns ErrConflict if the email or identity is
+	// taken.
 	CreateWithIdentity(ctx context.Context, user User, identity Identity) error
 	// AddIdentity links an identity to an existing user. It returns
 	// ErrConflict if the identity is already linked.
@@ -156,9 +158,10 @@ type SessionRepository interface {
 	// FindByRefreshToken returns the session whose current or previous
 	// refresh token has tokenHash, or ErrNotFound.
 	FindByRefreshToken(ctx context.Context, tokenHash []byte) (StoredSession, error)
-	// Rotate replaces the session's refresh token, keeping the current one as
-	// the previous, and moves its expiry. It returns ErrConflict if the
-	// current token is no longer currentHash: a concurrent refresh won.
+	// Rotate replaces the session's refresh token, keeps the current one as the
+	// previous one, and moves the session's expiry. It returns ErrConflict if
+	// the current token is no longer currentHash, which means a concurrent
+	// refresh replaced it first.
 	Rotate(ctx context.Context, id uuid.UUID, currentHash, newHash []byte, now, expiresAt time.Time) error
 	// Delete removes the session. Deleting a missing session is not an error.
 	Delete(ctx context.Context, id uuid.UUID) error
@@ -179,23 +182,23 @@ type AuthPolicy struct {
 type SignInInput struct {
 	Provider Provider
 	IDToken  string
-	// AuthorizationCode is the one-time code the provider gave the app with
-	// the ID token: Apple's authorization code or Google's server auth code.
+	// AuthorizationCode is the one-time code the provider gave the app with the
+	// ID token, e.g. Apple's authorization code or Google's server auth code.
 	// The server trades it for a token that revokes the sign-in when the
-	// account is deleted (BR-ACC-05). Optional.
+	// account is deleted (BR-ACC-05). It is optional.
 	AuthorizationCode string
-	// Nonce is the secret the app made for the sign-in, whose hash the ID
-	// token carries. Required for Sign in with Apple's web flow, on Android.
+	// Nonce is the secret the app made for the sign-in. The ID token carries
+	// its hash. Sign in with Apple's web flow on Android requires it.
 	Nonce string
 }
 
-// Tokens are what a sign-in or refresh hands the app.
+// Tokens are what a sign-in or refresh returns to the app.
 type Tokens struct {
 	// AccessToken authenticates requests until AccessTokenExpiresAt.
 	AccessToken          string
 	AccessTokenExpiresAt time.Time
-	// RefreshToken gets new tokens. It is only ever returned here; the
-	// server keeps just its hash.
+	// RefreshToken gets new tokens. The API returns it only here. The server
+	// stores only its hash.
 	RefreshToken string
 	User         User
 }
@@ -231,7 +234,7 @@ type AuthUsecase struct {
 
 var _ Authenticator = (*AuthUsecase)(nil)
 
-// NewAuthenticator creates an AuthUsecase. now is the clock; pass time.Now.
+// NewAuthenticator creates an AuthUsecase. now is the clock. Pass time.Now.
 func NewAuthenticator(
 	verifier IdentityVerifier,
 	users UserRepository,
@@ -257,8 +260,8 @@ func NewAuthenticator(
 
 // SignIn verifies the ID token and starts a session for its user. The first
 // sign-in creates the account (BR-ACC-01). A sign-in whose verified email
-// matches an existing account opens that account and links the new sign-in
-// to it (BR-ACC-07); any other email gets a separate account (BR-ACC-08).
+// matches an existing account opens that account and links the new sign-in to
+// it (BR-ACC-07). Any other email gets a separate account (BR-ACC-08).
 func (a *AuthUsecase) SignIn(ctx context.Context, input SignInInput) (Tokens, error) {
 	identity, err := a.verifier.Verify(ctx, input.Provider, input.IDToken, input.Nonce)
 	if err != nil {
@@ -297,9 +300,9 @@ func (a *AuthUsecase) SignIn(ctx context.Context, input SignInInput) (Tokens, er
 	return a.tokens(session.ID, user, refreshToken, now)
 }
 
-// storeProviderToken trades the sign-in's authorization code for the token
-// that revokes it when the account is deleted, and stores it (BR-ACC-05). A
-// failure doesn't fail the sign-in: the provider may be down or not set up
+// storeProviderToken trades the sign-in's authorization code for the token that
+// revokes it when the account is deleted, and stores it (BR-ACC-05). A failure
+// doesn't fail the sign-in, because the provider may be down or not set up
 // here. The sign-in then can't be revoked until its next sign-in stores a
 // token.
 func (a *AuthUsecase) storeProviderToken(ctx context.Context, identity Identity, code string) {
@@ -378,7 +381,7 @@ func (a *AuthUsecase) refresh(ctx context.Context, tokenHash []byte) (Tokens, er
 	}
 	if !session.Current && now.Sub(session.RotatedAt) > a.policy.RefreshReuseGrace {
 		// Only someone holding a copy reuses a replaced token this late, so
-		// the session is ended for whoever holds it.
+		// Refresh ends the session for every holder.
 		if err := a.sessions.Delete(ctx, session.ID); err != nil {
 			return Tokens{}, fmt.Errorf("failed to end the session of a reused refresh token: %w", err)
 		}
@@ -421,8 +424,8 @@ func (a *AuthUsecase) tokens(
 	}, nil
 }
 
-// Authenticate verifies the access token without the database: its
-// signature and expiry are the proof.
+// Authenticate verifies the access token without the database. It checks only
+// the token's signature and expiry.
 func (a *AuthUsecase) Authenticate(_ context.Context, accessToken string) (Principal, error) {
 	if accessToken == "" {
 		return Principal{}, ErrUnauthenticated

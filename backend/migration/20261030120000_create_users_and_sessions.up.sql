@@ -27,9 +27,9 @@ CREATE TABLE user_identities (
 CREATE INDEX user_identities_user_id_idx ON user_identities (user_id);
 
 -- A signed-in device. Access JWTs carry the session's ID; the refresh token
--- renews them. Only SHA-256 hashes of refresh tokens are stored, so a
+-- renews them. The table stores only SHA-256 hashes of refresh tokens, so a
 -- database leak doesn't hand out working sessions. Each refresh replaces the
--- token and keeps the previous hash, so a reused old token can be detected.
+-- token and keeps the previous hash, so the API can detect a reused old token.
 CREATE TABLE sessions (
     id                          uuid        PRIMARY KEY,
     user_id                     uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,

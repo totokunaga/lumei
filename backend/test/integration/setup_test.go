@@ -1,5 +1,5 @@
-// Package integration contains end-to-end tests that exercise the API server
-// against a real database, through the same wiring used in production.
+// Package integration contains end-to-end tests that run the API server
+// against a real database, through the same wiring as production.
 package integration
 
 import (
@@ -16,17 +16,17 @@ import (
 	"github.com/totokunaga/lumei/backend/internal/di"
 )
 
-// testRDBEnv is the test database credential. RDB_USER/RDB_PASSWORD have no
-// default in config.RDBConfig, so without them config.Load refuses to boot.
+// testRDBEnv is the test database credential. RDB_USER and RDB_PASSWORD have
+// no default in config.RDBConfig, so without them config.Load returns an error.
 // The `test` compose service sets them; these cover a bare `go test`.
 var testRDBEnv = map[string]string{
 	"RDB_USER":     "postgres",
 	"RDB_PASSWORD": "postgres",
 }
 
-// setEnvDefaults fills in vars the environment has not set, so a deliberate
-// value always wins. It runs from TestMain, before any test starts, because
-// tests run in parallel and must not change the environment.
+// setEnvDefaults fills in variables the environment has not set, so it never
+// overrides a value that is set. It runs from TestMain, before any test
+// starts, because tests run in parallel and must not change the environment.
 func setEnvDefaults(vars map[string]string) {
 	for name, value := range vars {
 		if _, ok := os.LookupEnv(name); ok {
@@ -54,7 +54,7 @@ func TestMain(m *testing.M) {
 	signingKey, signingKeyPEM = newSigningKey()
 	setEnvDefaults(map[string]string{
 		"AUTH_JWT_SIGNING_KEY": signingKeyPEM,
-		// A fixed key, for tests only: it encrypts the providers' tokens (BR-ACC-05).
+		// A fixed key for tests only. It encrypts the providers' tokens (BR-ACC-05).
 		"AUTH_TOKEN_ENCRYPTION_KEY": "dGVzdC1vbmx5LWtleS1mb3ItbHVtZWktdG9rZW5zISE=",
 	})
 
@@ -63,7 +63,7 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// TestServer encapsulates a running test server.
+// TestServer is a running test server.
 type TestServer struct {
 	BaseURL string
 	client  *http.Client
@@ -73,8 +73,8 @@ type TestServer struct {
 func (ts *TestServer) Client() *http.Client { return ts.client }
 
 // newTestServer builds the application from cfg through the production wire
-// graph (di.InitializeAppWithConfig) and serves it over an httptest server, so
-// integration tests exercise exactly the dependencies that run in production.
+// graph, di.InitializeAppWithConfig, and serves it over an httptest server. So
+// integration tests run the same dependencies as production.
 func newTestServer(t *testing.T, cfg *config.Config) *TestServer {
 	t.Helper()
 

@@ -165,7 +165,7 @@ func useDisposableDatabase(t *testing.T, r *Runner) {
 	_, err = admin.ExecContext(t.Context(), fmt.Sprintf(`CREATE DATABASE %q`, name))
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		// Not t.Context(): it is canceled before cleanups run.
+		// Not t.Context(), because the test cancels it before cleanups run.
 		query := fmt.Sprintf(`DROP DATABASE IF EXISTS %q WITH (FORCE)`, name)
 		_, err := admin.ExecContext(context.Background(), query)
 		assert.NoError(t, err)

@@ -71,15 +71,15 @@ type testIntegrationInput struct {
 
 	// prepare, if set, replaces req and assertFunc for a case whose request
 	// depends on earlier requests, e.g. one that needs a session token. It
-	// runs after the server starts, may send those requests to ts, and
-	// returns the request to test and the assertion for its response, which
-	// may close over what the earlier requests returned.
+	// runs after the server starts and may send those requests to ts. It
+	// returns the request to test and the assertion for its response. The
+	// assertion can use what the earlier requests returned.
 	prepare func(t *testing.T, ts *TestServer) (req, func(t *testing.T, resp response))
 
 	expectedStatus int
 
-	// assertFunc asserts the rest of the response (body, headers). The status
-	// is already checked against expectedStatus.
+	// assertFunc asserts the rest of the response, such as the body and the
+	// headers. The runner has already checked the status against expectedStatus.
 	assertFunc func(t *testing.T, resp response)
 }
 
@@ -230,7 +230,7 @@ func useDisposableDatabase(t *testing.T, cfg *config.Config) (afterStart func())
 	cfg.RDB.Name = name
 
 	drop := func() {
-		// Not t.Context(): this also runs from t.Cleanup, after it is canceled.
+		// This uses context.Background, because it also runs from t.Cleanup after t.Context is canceled.
 		query := fmt.Sprintf(`DROP DATABASE IF EXISTS %q WITH (FORCE)`, name)
 		_, err := admin.ExecContext(context.Background(), query)
 		require.NoError(t, err)
@@ -260,7 +260,7 @@ const (
 	testAppleWebClientID = "com.example.lumei.test.web"
 	testGoogleClientID   = "lumei-test.apps.googleusercontent.com"
 	// testAppleTeamID and testAppleKeyID name the Apple key the server signs
-	// client secrets with; testGoogleClientSecret is the Google web client's
+	// client secrets with. testGoogleClientSecret is the Google web client's
 	// secret. The fake providers accept only these (BR-ACC-05).
 	testAppleTeamID        = "TESTTEAM01"
 	testAppleKeyID         = "TESTKEY001"
@@ -269,16 +269,16 @@ const (
 
 // fakeIdentityProvider stands in for Sign in with Apple and Google. It serves
 // a JWKS with its public key and signs ID tokens with the private key, so the
-// tests exercise the server's real token verification.
+// tests run the server's real token verification.
 //
 // It also stands in for their OAuth token and revoke endpoints (BR-ACC-05).
 // The token endpoints trade a code from newCode for the refresh token
 // "rt-<rest of the code>", and the revoke endpoints record the tokens they
-// revoke. The code's kind picks how the endpoints answer; see newCode.
+// revoke. Each kind of code gets a different answer from the endpoints. See newCode.
 type fakeIdentityProvider struct {
 	server *httptest.Server
 	key    *rsa.PrivateKey
-	// strangerKey signs tokens the JWKS has no key for, i.e. forged tokens.
+	// strangerKey signs forged tokens, which the JWKS has no key for.
 	strangerKey *rsa.PrivateKey
 	// appleKey is the Sign in with Apple key the server signs client
 	// secrets with, and appleKeyPEM its PKCS #8 PEM.
@@ -288,15 +288,15 @@ type fakeIdentityProvider struct {
 	revoked sync.Map
 }
 
-// The kinds of code newCode makes, which pick how the fake answers.
+// The kinds of code newCode makes. Each kind gets a different answer from the fake.
 const (
 	// codeValid trades for a token that revokes normally.
 	codeValid = "valid"
 	// codeUnknown is a code the token endpoints reject with invalid_grant.
 	codeUnknown = "unknown"
 	// codeAlreadyRevoked trades for a token the revoke endpoints no longer
-	// know: they answer 400 invalid_token, as after the user removed the
-	// app's access.
+	// know. They answer 400 invalid_token, as they do after the user removes
+	// the app's access.
 	codeAlreadyRevoked = "revoked"
 	// codeUnavailable trades for a token the revoke endpoints answer 503 for.
 	codeUnavailable = "unavailable"
@@ -376,7 +376,7 @@ func googleClient(form url.Values) bool {
 	return form.Get("client_id") == testGoogleClientID && form.Get("client_secret") == testGoogleClientSecret
 }
 
-// serveToken answers a token request: the refresh token for a known code.
+// serveToken answers a token request with the refresh token for a known code.
 func (p *fakeIdentityProvider) serveToken(authorized func(url.Values) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
@@ -397,7 +397,7 @@ func (p *fakeIdentityProvider) serveToken(authorized func(url.Values) bool) http
 	}
 }
 
-// serveRevoke answers a revoke request as the token's kind says.
+// serveRevoke answers a revoke request according to the kind of code the token came from.
 func (p *fakeIdentityProvider) serveRevoke(authorized func(url.Values) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
@@ -661,7 +661,7 @@ func bearer(accessToken string) map[string]string {
 }
 
 // signingKey signs the server's access tokens. TestMain generates it and
-// passes signingKeyPEM to the server as AUTH_JWT_SIGNING_KEY; the tests only
+// passes signingKeyPEM to the server as AUTH_JWT_SIGNING_KEY. The tests only
 // read them.
 var (
 	signingKey    *ecdsa.PrivateKey
@@ -744,7 +744,7 @@ func assertErrorCode(code string) func(t *testing.T, resp response) {
 // the API must reject.
 type syncRow map[string]any
 
-// with returns a copy of the row with fields replaced; a nil value removes the field.
+// with returns a copy of the row with fields replaced. A nil value removes the field.
 func (r syncRow) with(fields syncRow) syncRow {
 	out := syncRow{}
 	maps.Copy(out, r)
@@ -758,8 +758,8 @@ func (r syncRow) with(fields syncRow) syncRow {
 	return out
 }
 
-// syncBaseTime is a fixed moment in the past every row is dated from, well
-// within the API's clock.
+// syncBaseTime is a fixed moment in the past that every row is dated from.
+// It is never later than the API's clock.
 var syncBaseTime = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC).UnixMilli()
 
 // newRowID returns a lower-case UUIDv7 no other case uses.
@@ -784,7 +784,7 @@ func categorySyncRow(id string, updatedAt int64) syncRow {
 	}
 }
 
-// periodSyncRow builds a period row for Oct 25 – Nov 24.
+// periodSyncRow builds a period row from Oct 25 to Nov 24.
 func periodSyncRow(id string, updatedAt int64) syncRow {
 	return syncRow{
 		"table": "periods", "id": id, "updated_at": updatedAt, "deleted_at": nil,

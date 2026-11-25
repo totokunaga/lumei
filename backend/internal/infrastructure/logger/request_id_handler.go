@@ -12,9 +12,9 @@ type ContextKey string
 // Shared between the router middleware and the slog handler.
 const RequestIDKey ContextKey = "request_id"
 
-// RequestIDHandler is a slog.Handler that automatically extracts the request ID
-// from context.Context and adds it as a log attribute. Use the *Context logging
-// methods (InfoContext, WarnContext, ...) to propagate the request ID.
+// RequestIDHandler is a slog.Handler that reads the request ID from
+// context.Context and adds it as a log attribute. Log with the *Context methods
+// (InfoContext, WarnContext, ...) so the handler gets the request ID.
 type RequestIDHandler struct {
 	inner slog.Handler
 }

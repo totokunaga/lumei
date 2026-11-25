@@ -446,7 +446,7 @@ func (w *syncWriter) Find(
 }
 
 // Save inserts the row, or replaces the user's stored version. It never
-// replaces another user's row: that would affect no row and fail with
+// replaces another user's row. Such a save affects no row and fails with
 // ErrConflict.
 func (w *syncWriter) Save(ctx context.Context, row application.SyncRow) error {
 	m, err := toModel(row, w.userID, w.seq+1)
@@ -457,7 +457,7 @@ func (w *syncWriter) Save(ctx context.Context, row application.SyncRow) error {
 		Model(m).
 		On("CONFLICT (id) DO UPDATE").
 		Where("?TableAlias.user_id = EXCLUDED.user_id").
-		// Nothing to read back: the row is stored as sent.
+		// The row is stored as sent, so there is nothing to read back.
 		Returning("NULL").
 		Exec(ctx)
 	if err != nil {
@@ -475,9 +475,10 @@ func (w *syncWriter) Save(ctx context.Context, row application.SyncRow) error {
 	return nil
 }
 
-// CategoryNameTaken reports whether another of the user's categories than
-// exceptID, archived or not but not deleted, has the name, compared as the
-// unique index on category names compares them (BR-CAT-04).
+// CategoryNameTaken reports whether one of the user's other categories, not
+// exceptID, has the name (BR-CAT-04). It counts archived categories and skips
+// deleted ones. It compares names the way the unique index on category names
+// does.
 func (w *syncWriter) CategoryNameTaken(ctx context.Context, name string, exceptID string) (bool, error) {
 	taken, err := w.tx.NewSelect().
 		Model((*categoryModel)(nil)).

@@ -58,7 +58,7 @@ func newUserRepoTestEnv(db *bun.DB, dbMock sqlmock.Sqlmock) userRepoMocks {
 	return userRepoMocks{repo: NewUserRepository(db, prefixCipher{}), db: dbMock}
 }
 
-// prefixCipher stands in for the token cipher: it seals by prefixing
+// prefixCipher stands in for the token cipher. It seals by prefixing
 // "sealed:", and fails to open anything else.
 type prefixCipher struct{}
 

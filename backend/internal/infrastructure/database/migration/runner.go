@@ -24,7 +24,7 @@ import (
 // applied version and dirty state.
 const migrationsTable = "schema_migrations"
 
-// migrateClient is an internal interface for *migrate.Migrate to enable testing.
+// migrateClient is the part of *migrate.Migrate the Runner uses, so tests can replace it.
 type migrateClient interface {
 	Up() error
 	Down() error
@@ -61,13 +61,13 @@ type Runner struct {
 	logger          *slog.Logger
 	dryRun          bool
 	timeout         time.Duration
-	skipValidation  bool // For testing purposes only.
+	skipValidation  bool // Only tests set it.
 }
 
 // RunnerOption is a functional option for configuring a Runner.
 type RunnerOption func(*Runner)
 
-// WithDryRun enables dry-run mode (validation only, no execution).
+// WithDryRun enables dry-run mode, which validates the files and runs nothing.
 func WithDryRun(dryRun bool) RunnerOption {
 	return func(r *Runner) {
 		r.dryRun = dryRun
@@ -106,7 +106,7 @@ func NewRunner(db *sql.DB, migrationsPath string, opts ...RunnerOption) *Runner 
 	return r
 }
 
-// createMigrateClient creates a new migrate client (default implementation).
+// createMigrateClient is the default factory for the migrate client.
 func (r *Runner) createMigrateClient() (migrateClient, error) {
 	driver, err := postgres.WithInstance(r.db, &postgres.Config{
 		MigrationsTable:       migrationsTable,
@@ -253,8 +253,8 @@ func validateMigrationPairs(migrationFiles map[string][]string) error {
 }
 
 // validateMigrationVersions checks that every version is a valid numeric
-// timestamp. Uniqueness is guaranteed upstream: migrationFiles is keyed by
-// version string, so duplicates cannot reach here.
+// timestamp. It doesn't check that versions are unique, because migrationFiles
+// is keyed by version string and can't hold a duplicate.
 func (r *Runner) validateMigrationVersions(migrationFiles map[string][]string) error {
 	if len(migrationFiles) == 0 {
 		r.logger.Warn("no migration files found")
@@ -358,8 +358,8 @@ func (r *Runner) Version() (uint, bool, error) {
 
 	version, dirty, err := m.Version()
 	if err != nil {
-		// A brand-new database (and one reset by down-all) has no version row
-		// yet. That is a healthy "no migrations applied" state, not a failure.
+		// A new database, or one that down-all reset, has no version row yet.
+		// That means no migrations are applied. It isn't a failure.
 		if errors.Is(err, migrate.ErrNilVersion) {
 			r.logger.Info("no migrations applied yet")
 			return 0, false, nil
@@ -372,10 +372,10 @@ func (r *Runner) Version() (uint, bool, error) {
 	return version, dirty, nil
 }
 
-// preflight validates the migration files (unless skipped for testing) and
-// reports whether the caller should stop early. It returns done=true when
-// there are no migration files, or when dry-run mode short-circuits execution
-// after a successful validation.
+// preflight validates the migration files, unless a test skipped validation,
+// and reports whether the caller should stop early. It returns done=true when
+// there are no migration files, or in dry-run mode after a successful
+// validation.
 func (r *Runner) preflight() (done bool, err error) {
 	if r.skipValidation {
 		return false, nil

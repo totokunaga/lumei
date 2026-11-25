@@ -12,6 +12,6 @@ export interface PullResponse {
   rows: SyncRow[];
   /** Send as `since` in the next pull. */
   cursor: number;
-  /** True when more rows are waiting: pull again with the new cursor. */
+  /** True when more rows are waiting. Pull again with the new cursor. */
   has_more: boolean;
 }

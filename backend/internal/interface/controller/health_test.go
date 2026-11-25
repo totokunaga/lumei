@@ -16,9 +16,9 @@ import (
 	"github.com/totokunaga/lumei/backend/internal/mock"
 )
 
-// GET /health and the healthy and 503 responses of GET /health/full are
-// covered by test/integration. Only the degraded response needs a unit test:
-// no production check is non-critical yet.
+// GET /health and the healthy and 503 responses of GET /health/full are covered
+// by test/integration. Only the degraded response needs a unit test, because no
+// production check is non-critical yet.
 
 type healthMocks struct {
 	checker *mock.MockHealthChecker

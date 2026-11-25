@@ -116,4 +116,4 @@ The same gap opens between any two tables read in `readers` order (settings, cat
 
 ## Last confirmed
 
-The model was confirmed against the working tree on 2026-11-25, on top of commit `529d3b8`, while the sync code had uncommitted changes. The authority for what was confirmed is `scripts/coverage.lock`: a hash of each function in `scripts/coverage.txt`. When you confirm the model against newer code, run `--update-lock` and replace this paragraph with the commit you confirmed it at.
+The model was confirmed against the working tree on 2026-11-25, on top of commit `aedea12`. The only uncommitted changes to the covered functions then were comment edits, which a comparison of the parsed code without comments confirmed. The authority for what was confirmed is `scripts/coverage.lock`: a hash of each function in `scripts/coverage.txt`. When you confirm the model against newer code, run `--update-lock` and replace this paragraph with the commit you confirmed it at.

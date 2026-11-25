@@ -17,7 +17,7 @@ CREATE TABLE sync_state (
 --   deleted_at  when the user deleted the record, or null; the row stays as a tombstone
 --   user_id     the owner, always taken from the access token (BR-ACC-02)
 --   change_seq  the user's change counter when the row last changed; pulls go by it
--- The records don't reference each other: a push may bring an expense before
+-- The records don't reference each other. A push may bring an expense before
 -- its category, so the app's rules, not foreign keys, keep them consistent.
 -- Amounts are integers in the currency's minor unit (BR-NFR-06).
 

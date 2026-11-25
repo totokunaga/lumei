@@ -13,7 +13,7 @@ model ErrorResponse {
    */
   @example("invalid_id_token") code: string;
 
-  /** A description for developers. Don't show it to users: it isn't translated. */
+  /** A description for developers. It isn't translated, so don't show it to users. */
   message: string;
 }
 

@@ -112,7 +112,8 @@ func TestSyncUsecase_Push(t *testing.T) {
 				m.writer.EXPECT().CategoryNameTaken(gomock.Any(), "Coffee", category.ID).
 					Return(false, errSyncDB)
 			},
-			// Without the name, since the error is logged (BR-NFR-02).
+			// The error leaves out the name, because the API logs the error
+			// (BR-NFR-02).
 			expectedErrMsg: "failed to check a category name",
 			assertFunc:     assertError[[]application.PushResult],
 		},

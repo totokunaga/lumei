@@ -79,8 +79,8 @@ func expectVerified(m authMocks) {
 		Return(authIdentity, nil)
 }
 
-// expectNewUser sets up a verified identity whose user doesn't exist yet,
-// whose creation then returns createErr.
+// expectNewUser sets up a verified identity that has no user yet. Creating the
+// user then returns createErr.
 func expectNewUser(m authMocks, createErr error) {
 	expectVerified(m)
 	m.users.EXPECT().FindByIdentity(gomock.Any(), application.ProviderGoogle, "sub-1").

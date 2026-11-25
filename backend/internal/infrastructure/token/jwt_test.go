@@ -13,7 +13,7 @@ import (
 )
 
 // Issuing and verifying tokens are covered by test/integration. These cases
-// cover keys it never configures: the server refuses to start with them.
+// cover keys it never configures, because the server refuses to start with them.
 
 // pemOf encodes a private key as PKCS #8 PEM.
 func pemOf(t *testing.T, key any) string {

@@ -1,14 +1,14 @@
-# Explicit project name: the default (the directory name, "backend") would
-# collide with other projects whose compose files also live in a backend/ dir.
+# Set the project name. The default is the directory name, "backend", which
+# would collide with other projects whose compose files live in a backend/ dir.
 name: lumei-tool
 
 x-golang-image: &golang-image golang:1.27.3
 x-lint-image: &lint-image golangci/golangci-lint:v2.15.0-alpine
 x-node-image: &node-image node:22-alpine
 
-# Shared settings for the services that run Go: the module, build, and
-# installed-tool caches live on named volumes so repeat runs skip downloads and
-# recompiles.
+# Shared settings for the services that run Go. The module, build, and
+# installed-tool caches live on named volumes, so repeat runs skip downloads
+# and recompiles.
 x-go-service: &go-service
   image: *golang-image
   working_dir: /app
@@ -90,7 +90,7 @@ services:
       timeout: 5s
       retries: 5
     tmpfs:
-      # Keep the test database in RAM: faster, and discarded on container stop.
+      # Keep the test database in RAM. It is faster, and stopping the container discards it.
       - /var/lib/postgresql/data
 
   # Applies migrations to the test database before the suite runs, so
@@ -179,8 +179,8 @@ services:
       - dev
     entrypoint: ["go", "run", "./cmd/migrate"]
 
-  # Offline migration-file validation. Kept off the dev network so it runs
-  # without `make up-d`.
+  # Validates the migration files offline. It stays off the dev network, so it
+  # runs without `make up-d`.
   migrate-validate:
     <<: *go-service
     container_name: lumei-exec-migrate-validate

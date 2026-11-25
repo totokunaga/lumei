@@ -1,24 +1,24 @@
 #!/usr/bin/env sh
 #
 # Run the Go test suite with coverage, excluding the packages listed in
-# test/excluded.txt. Invoked identically from the `test` service in
-# docker-compose.tool.yml and the GitHub Actions test workflow.
+# test/excluded.txt. The `test` service in docker-compose.tool.yml and the
+# GitHub Actions test workflow both run it the same way.
 #
 # Environment variables:
 #   TEST_FLAGS     Extra flags passed through to `go test` (e.g. "-run TestX").
 #   EXCLUDE_FILE   Path to the exclusion list (default: test/excluded.txt).
 #
-# Must be run from the module root (where go.mod and test/excluded.txt live).
+# Run it from the module root, where go.mod and test/excluded.txt live.
 set -eu
 
 EXCLUDE_FILE="${EXCLUDE_FILE:-./test/excluded.txt}"
 TEST_FLAGS="${TEST_FLAGS:-}"
 
-# Install gotestsum only when it is not already available, so CI images that
-# pre-install it are not forced to reinstall on every run. `go install` drops
-# the binary in $(go env GOPATH)/bin (falling back to $(go env GOBIN)); ensure
-# that directory is on PATH so the invocation below resolves even when the
-# image or developer shell hasn't already added it.
+# Install gotestsum only when it is missing, so CI images that pre-install it
+# don't reinstall it on every run. `go install` puts the binary in
+# $(go env GOBIN), or in $(go env GOPATH)/bin when GOBIN is unset. Add that
+# directory to PATH so the call below finds gotestsum even when the image or
+# the developer's shell hasn't added it.
 if ! command -v gotestsum >/dev/null 2>&1; then
   go install gotest.tools/gotestsum@v1.13.0
   GOBIN=$(go env GOBIN)
@@ -26,9 +26,9 @@ if ! command -v gotestsum >/dev/null 2>&1; then
 fi
 
 # Build the package list from `go list`, dropping any package whose import path
-# contains a pattern from the exclude file. Comment (#) and blank lines are
-# ignored. An empty pattern set means "exclude nothing" rather than the
-# `grep -vF ""` footgun of excluding everything.
+# contains a pattern from the exclude file. Comment (#) and blank lines don't
+# count. An empty pattern set excludes nothing. Passing it to `grep -vF ""`
+# would exclude everything instead.
 EXCLUDE_PATTERNS=""
 if [ -f "${EXCLUDE_FILE}" ]; then
   EXCLUDE_PATTERNS=$(grep -v -e '^#' -e '^[[:space:]]*$' "${EXCLUDE_FILE}" || true)
@@ -47,13 +47,13 @@ PACKAGES=$(echo "${ALL_PKGS}" | tr '\n' ' ')
 COVERPKGS=$(echo "${ALL_PKGS}" | paste -sd, -)
 
 # Run the tests. gotestsum is piped into sed, but POSIX sh has no `pipefail`,
-# so the pipeline's exit status is sed's (always 0) — a test failure would be
-# masked and `make test` would exit 0. Capture gotestsum's real status through
-# a temp file, then bail out before the coverage report so failures propagate.
-# `set +e` inside the group is required: the left side of the pipe runs in a
-# subshell that inherits errexit, which would abort it on a gotestsum failure
-# before the status is recorded. It is scoped to that subshell and does not
-# leak to the rest of the script.
+# so the pipeline's exit status is sed's, which is always 0. A test failure
+# would then go unnoticed and `make test` would exit 0. So the group writes
+# gotestsum's real status to a temp file, and the script exits with it before
+# the coverage report. The group needs `set +e`. The left side of the pipe runs
+# in a subshell that inherits errexit, which would abort it on a gotestsum
+# failure before it records the status. `set +e` applies only to that subshell,
+# not to the rest of the script.
 TEST_STATUS_FILE=$(mktemp)
 trap 'rm -f "${TEST_STATUS_FILE}"' EXIT
 
@@ -73,12 +73,12 @@ fi
 
 # Report true per-package coverage from the merged profile.
 #
-# The gotestsum lines above show "of coverpkg" (each test's reach across ALL
-# instrumented packages) because -coverpkg widens the denominator to the whole
-# module. To recover each package's own coverage we aggregate coverage.out by
-# package. Under -coverpkg every block appears once per test binary, so blocks
-# are first deduplicated by taking the max hit count per file:range — the same
-# "mode: set" merge `go tool cover` performs — before summing statements.
+# The gotestsum lines above show "of coverpkg", each test's reach across ALL
+# instrumented packages, because -coverpkg widens the denominator to the whole
+# module. To get each package's own coverage, the awk below sums coverage.out
+# by package. Under -coverpkg every block appears once per test binary. So it
+# first merges duplicate blocks by taking the max hit count per file:range,
+# the same "mode: set" merge that `go tool cover` does, then sums statements.
 MODULE=$(go list -m)
 TAB=$(printf '\t')
 echo ""
@@ -95,8 +95,8 @@ echo "Coverage per package:"
     END {
       # Aggregate the per-file coverage into per-package coverage. The file path
       # is the import path of the package plus the file name, so drop the last
-      # segment to get the package import path. The module prefix is stripped
-      # from the package name for display, so the table is relative to the module.
+      # segment to get the package import path. The display strips the module
+      # prefix from the package name, so the table is relative to the module.
       for (k in stmts) {
         path = file[k]
         n = split(path, seg, "/")
@@ -108,10 +108,10 @@ echo "Coverage per package:"
         if (max[k] > 0) gcovered += stmts[k]
       }
 
-      # Each row is emitted with three leading sort columns — group, coverage,
-      # name — that cut strips before display. Group 0 = skipped, 1 = tested
-      # packages (sorted by coverage ascending, then name), 2 = TOTAL, so
-      # skipped packages appear first and TOTAL stays last.
+      # Each row starts with three sort columns, group, coverage, and name,
+      # which cut strips before display. Group 0 is skipped packages, 1 is
+      # tested packages, sorted by coverage ascending and then by name, and 2
+      # is TOTAL. So skipped packages come first and TOTAL stays last.
       for (p in total) {
         short = p; sub("^" module "/?", "", short); if (short == "") short = "."
         cov = covered[p] / total[p] * 100
@@ -129,8 +129,8 @@ echo "Coverage per package:"
 
       # Print a TOTAL row with the overall coverage percentage, which is the
       # sum of covered statements across all packages divided by the sum of
-      # total statements across all packages. The sort order ensures this row
-      # is last, so the table can be drawn with a separator above it.
+      # total statements across all packages. The sort puts this row last, so
+      # the next awk can draw a separator above it.
       if (gtotal > 0) printf "2\t%015.6f\t%s\t%6.1f%%\tTOTAL\n", 100, "TOTAL", gcovered / gtotal * 100
     }
   ' coverage.out | sort -t"${TAB}" -k1,1n -k2,2n -k3,3 | cut -f4- |

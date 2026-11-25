@@ -165,8 +165,8 @@ func TestGetMe(t *testing.T) {
 }
 
 // assertAccountDeleted checks that the account of session, signed in with
-// idToken, is gone (BR-ACC-05): its refresh token and pushes fail, and the
-// same sign-in then opens a new, empty account.
+// idToken, is gone (BR-ACC-05). Its refresh token and its pushes fail, and
+// the same sign-in then opens a new, empty account.
 func assertAccountDeleted(
 	ts *TestServer,
 	session generated.SessionResponse,
@@ -214,8 +214,9 @@ func newAccountWithData(
 func TestDeleteMe(t *testing.T) {
 	t.Parallel()
 
-	// The session the credentials-removed case signs in with, on a server
-	// that still has them. Only that case reads it, after writing it.
+	// signedInWithSecret is the session that the credentials-removed case signs
+	// in with, on a server that still has the credentials. Only that case
+	// writes it and then reads it.
 	var signedInWithSecret generated.SessionResponse
 
 	tests := []testIntegrationInput{

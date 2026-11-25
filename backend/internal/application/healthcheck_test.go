@@ -15,7 +15,8 @@ import (
 )
 
 // The healthy and unhealthy reports are covered by test/integration. Only the
-// degraded report needs a unit test: no production check is non-critical yet.
+// degraded report needs a unit test, because no production check is
+// non-critical yet.
 
 type healthCheckMocks struct {
 	database *mock.MockHealthCheck

@@ -1,5 +1,5 @@
-# Explicit project name: the default (the directory name, "backend") would
-# collide with other projects whose compose files also live in a backend/ dir.
+# Set the project name. The default is the directory name, "backend", which
+# would collide with other projects whose compose files live in a backend/ dir.
 name: lumei
 
 services:

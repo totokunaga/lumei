@@ -56,8 +56,8 @@ func NewCategorySetLister(sets CategorySetRepository) *CategorySetUsecase {
 	return &CategorySetUsecase{sets: sets}
 }
 
-// List returns every default category set. They are the same for every user:
-// a set becomes the user's own only when setup copies it (BR-CAT-07).
+// List returns every default category set. The sets are the same for every
+// user. A set becomes the user's own only when setup copies it (BR-CAT-07).
 func (u *CategorySetUsecase) List(ctx context.Context) ([]CategorySet, error) {
 	return u.sets.List(ctx)
 }

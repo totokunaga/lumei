@@ -193,8 +193,8 @@ export const getDeleteMeUrl = () => {
  * Deletes the signed-in user's account (BR-ACC-05). It first revokes the
  * app's access to every Apple and Google sign-in linked to the account,
  * then permanently deletes the account and all of its data: every
- * session, sign-in, and synced record, including expense locations. Every
- * device is signed out: refreshing its tokens fails, and so does pushing
+ * session, sign-in, and synced record, including expense locations. This
+ * signs out every device. Refreshing its tokens fails, and so does pushing
  * changes, even with an access token issued before.
  *
  * Errors: 503 `revocation_unavailable` when Apple or Google can't revoke

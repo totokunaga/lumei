@@ -42,11 +42,11 @@ export const getAppleCallbackUrl = () => {
 
 /**
  * Receives the result of Sign in with Apple's web flow, which Android uses
- * (BR-ACC-01), and sends it on to the app: a `303` to the app's link with
- * `code`, `id_token`, `state`, and `error` in the query, whichever Apple
- * sent. It checks nothing itself: the app checks `state`, and signs in with
- * `POST /auth/sign-in` and its nonce. It is the `redirect_uri` registered
- * for the Services ID.
+ * (BR-ACC-01), and sends it on to the app. It answers with a `303` to the
+ * app's link, with whichever of `code`, `id_token`, `state`, and `error`
+ * Apple sent in the query. It checks nothing itself. The app checks
+ * `state`, then signs in with `POST /auth/sign-in` and its nonce. This
+ * route is the `redirect_uri` registered for the Services ID.
  * @summary Return Sign in with Apple's web result to the app
  */
 export const appleCallback = async (

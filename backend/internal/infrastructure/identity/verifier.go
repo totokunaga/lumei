@@ -120,10 +120,10 @@ func (v *Verifier) Verify(
 }
 
 // checkNonce checks the token's nonce claim against the nonce the app made
-// for the sign-in: the claim must be its SHA-256 hash, in hex. Without a
-// nonce from the app, the claim isn't checked, unless the token's audience
-// requires one. A token taken on its way to the app then can't be used
-// without the nonce, which never left it.
+// for the sign-in. The claim must be the nonce's SHA-256 hash, in hex. If the
+// app sent no nonce, checkNonce skips the claim, unless the token's audience
+// requires one. So a token stolen on its way to the app can't be used
+// without the nonce, which never leaves the app.
 func checkNonce(claim, nonce string, required bool) error {
 	if nonce == "" {
 		if required {

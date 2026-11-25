@@ -1,4 +1,4 @@
-# golangci-lint v2 configuration with best practices
+# golangci-lint v2 configuration
 # Run: golangci-lint run --fix ./...
 # Documentation: https://golangci-lint.run/usage/configuration/
 
@@ -23,7 +23,7 @@ linters:
     - durationcheck   # Check for two durations multiplied together
     - errorlint       # Find code that will cause problems with error wrapping
     - exhaustive      # Check exhaustiveness of enum switch statements
-    # - forcetypeassert # Disabled - type assertions without ok check are acceptable in controlled contexts
+    # - forcetypeassert # Disabled, because type assertions without an ok check are acceptable in controlled contexts
 
     # Code complexity linters
     - goconst         # Finds repeated strings that could be replaced by constants
@@ -40,8 +40,8 @@ linters:
     - paralleltest    # Requires t.Parallel() in every test and subtest (see backend/CLAUDE.md, Testing)
     - predeclared     # Find code that shadows one of Go's predeclared identifiers
     - reassign        # Checks that package variables are not reassigned
-    - revive          # Fast, configurable, extensible, flexible and beautiful linter for Go
-    - staticcheck     # Staticcheck is a go vet on steroids, applying many static analysis checks
+    - revive          # Configurable linter for Go
+    - staticcheck     # Runs a large set of static analysis checks beyond go vet
     - thelper         # Detects golang test helpers without t.Helper() call
     - tparallel       # Detects inappropriate t.Parallel() usage (e.g. parallel subtests under a serial test)
     - unconvert       # Remove unnecessary type conversions
@@ -84,7 +84,7 @@ linters:
     # errcheck: Check for unchecked errors
     errcheck:
       # Check type assertions (v := i.(Type) without ok check)
-      check-type-assertions: false  # Disabled - type assertions without ok check are acceptable
+      check-type-assertions: false  # Type assertions without an ok check are acceptable
       # Check for errors assigned to blank identifier
       check-blank: false
       # Functions whose errors can be ignored
@@ -100,7 +100,7 @@ linters:
       # Minimum occurrences count to trigger
       min-occurrences: 3
     
-    # gocritic: Highly extensible Go source code linter
+    # gocritic: Go source code linter with many optional checks
     gocritic:
       # Only enable checks that are NOT already enabled by default
       # See: https://golangci-lint.run/usage/linters/#gocritic
@@ -225,7 +225,7 @@ linters:
       # Check for for loops
       for-loops: true
     
-    # revive: Fast, configurable linter
+    # revive: Configurable linter
     revive:
       # Severity level for issues
       severity: warning

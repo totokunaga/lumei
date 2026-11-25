@@ -30,7 +30,7 @@ type req struct {
 	headers []httpHeader
 	body    any
 
-	// rawBody is used to test malformed request body.
+	// rawBody is sent as is, to test a malformed request body.
 	rawBody []byte
 }
 
@@ -43,12 +43,11 @@ func init() {
 	gin.SetMode(gin.TestMode)
 }
 
-// newTestContext builds a gin context whose request carries the given JSON body,
-// so a handler can be invoked directly without the router. Prefer
-// runControllerTestCases: a direct call is only warranted for a branch the
-// router cannot reach, such as a path parameter that must be empty or a required
-// header that must be blank — the generated binder rejects both before the
-// controller runs.
+// newTestContext builds a gin context whose request carries the given JSON
+// body, so a test can call a handler directly without the router. Prefer
+// runControllerTestCases. Call a handler directly only for a branch the router
+// can't reach, e.g. an empty path parameter or a blank required header. The
+// generated binder rejects both before the controller runs.
 func newTestContext(body string) (*gin.Context, *httptest.ResponseRecorder) {
 	w := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(w)
@@ -67,8 +66,7 @@ type testControllerInput[M any] struct {
 	// setupMocks configures mock expectations before the request is sent.
 	setupMocks func(M)
 
-	// setupFunc is called before the request is sent to ensure prerequisites
-	// are met.
+	// setupFunc runs any extra setup before the request is sent.
 	setupFunc func()
 
 	expectedResp resp
@@ -77,8 +75,8 @@ type testControllerInput[M any] struct {
 	// If nil, response body parsing is skipped.
 	parseRespBodyFunc func(body io.Reader) (any, error)
 
-	// assertFunc is called when asserting the actual response from the test
-	// server against the expected response.
+	// assertFunc checks the test server's response against the expected
+	// response.
 	assertFunc func(t *testing.T, actual resp, expected resp)
 }
 

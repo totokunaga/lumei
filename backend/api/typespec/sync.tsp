@@ -25,7 +25,7 @@ model SyncColumns {
   deleted_at: int64 | null;
 }
 
-/** The account's settings: one row, whose ID is the user ID. */
+/** The account's settings. There is one row, and its ID is the user ID. */
 model SettingsRow {
   table: "settings";
   ...SyncColumns;
@@ -36,7 +36,7 @@ model SettingsRow {
   /** The account currency (BR-SET-03), an ISO 4217 code. It can't change (BR-SET-04). */
   @example("JPY") currency: string;
 
-  /** The day of the month periods start on, 1–31 (BR-PER-01). */
+  /** The day of the month periods start on, 1 to 31 (BR-PER-01). */
   @example(25) period_start_day: int32;
 
   /** How big purchases are spread (BR-SET-05). */
@@ -136,7 +136,7 @@ model ExpenseRow {
   longitude: float64 | null;
 }
 
-/** Extra income: money that arrives unplanned on a day (BR-INC-06). */
+/** Extra income, money that arrives unplanned on a day (BR-INC-06). */
 model ExtraIncomeRow {
   table: "extra_incomes";
   ...SyncColumns;
@@ -219,7 +219,7 @@ model PullResponse {
   /** Send as `since` in the next pull. */
   @example(42) cursor: int64;
 
-  /** True when more rows are waiting: pull again with the new cursor. */
+  /** True when more rows are waiting. Pull again with the new cursor. */
   has_more: boolean;
 }
 

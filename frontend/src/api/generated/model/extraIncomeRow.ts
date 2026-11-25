@@ -8,7 +8,7 @@
 import type { ExtraIncomeRowTable } from './extraIncomeRowTable';
 
 /**
- * Extra income: money that arrives unplanned on a day (BR-INC-06).
+ * Extra income, money that arrives unplanned on a day (BR-INC-06).
  */
 export interface ExtraIncomeRow {
   table: ExtraIncomeRowTable;

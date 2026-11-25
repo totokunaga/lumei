@@ -1,6 +1,6 @@
 // Package secretbox encrypts small secrets the API stores, such as the Apple
 // and Google refresh tokens that revoke sign-ins (BR-ACC-05), so a copy of
-// the database alone doesn't hand them out.
+// the database alone doesn't reveal them.
 package secretbox
 
 import (

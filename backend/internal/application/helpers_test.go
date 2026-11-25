@@ -20,12 +20,10 @@ type testUseCaseInput[I, O, M any] struct {
 	// setupMocks configures mock expectations before the use case is executed.
 	setupMocks func(M)
 
-	// setupFunc is called before the use case is executed to ensure
-	// prerequisites are met.
+	// setupFunc runs any extra setup before the use case runs.
 	setupFunc func()
 
-	// assertFunc is called to assert the output and error returned by the
-	// use case execution.
+	// assertFunc checks the output and error that the use case returns.
 	assertFunc func(t *testing.T, output, expected O, err error, expectedErrMsg string)
 }
 
@@ -57,7 +55,7 @@ func runUseCaseTestCases[I, O, M any](
 			var output O
 			var err error
 			func() {
-				// Handle panics and treat it as error
+				// Turn a panic into an error.
 				defer func() {
 					if r := recover(); r != nil {
 						err = fmt.Errorf("%v", r)
@@ -93,16 +91,16 @@ func assertError[O any](t *testing.T, output O, _ O, err error, expectedErrMsg s
 	assert.Contains(t, err.Error(), expectedErrMsg)
 }
 
-// assertNoResultSuccess asserts a use case that returns only an error
-// succeeded. Such use cases are tabled with struct{} as their output type.
+// assertNoResultSuccess asserts that a use case that returns only an error
+// succeeded. The tables for such use cases use struct{} as the output type.
 func assertNoResultSuccess[O any](t *testing.T, _, _ O, err error, _ string) {
 	t.Helper()
 
 	require.NoError(t, err)
 }
 
-// assertNoResultError asserts a use case that returns only an error failed with
-// an error containing expectedErrMsg.
+// assertNoResultError asserts that a use case that returns only an error failed
+// with an error containing expectedErrMsg.
 func assertNoResultError[O any](t *testing.T, _, _ O, err error, expectedErrMsg string) {
 	t.Helper()
 
@@ -126,16 +124,17 @@ func assertSentinelError[O any](sentinel error, notWrapped ...error) func(
 		require.ErrorIs(t, err, sentinel)
 		assert.Contains(t, err.Error(), expectedErrMsg)
 
-		// Guards against over-wrapping, e.g. a repository error reported as an
-		// identity-provider failure.
+		// This check catches over-wrapping, e.g. a repository error reported as
+		// an identity-provider failure.
 		for _, other := range notWrapped {
 			assert.NotErrorIs(t, err, other)
 		}
 	}
 }
 
-// outputPtr adapts a value-returning use case to the pointer output the
-// assertOutput/assertError helpers expect (they require a nil output on error).
+// outputPtr adapts a value-returning use case to the pointer output that
+// assertOutput and assertError expect. Those helpers require a nil output on
+// error.
 func outputPtr[O any](output O, err error) (*O, error) {
 	if err != nil {
 		return nil, err

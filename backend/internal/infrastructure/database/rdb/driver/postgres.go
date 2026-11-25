@@ -31,13 +31,13 @@ func NewPostgresDriver(cfg config.RDBConfig) *PostgresDriver {
 
 // Open opens a PostgreSQL database connection using pgdriver.
 //
-// pgdriver parses a fixed set of DSN options and never reads sslrootcert, so a
-// private CA (RDS chains to a private Amazon root) cannot be supplied through
-// the DSN. Instead, when the SSL mode asks the server's certificate to be
-// verified against a CA bundle, this builds the *tls.Config itself and hands it
-// to pgdriver via WithTLSConfig — applied after WithDSN so it wins over whatever
-// the DSN produced. The disable/require modes carry no root of trust (local and
-// CI), so they are left entirely to the DSN.
+// pgdriver parses a fixed set of DSN options and never reads sslrootcert, so the
+// DSN can't name a private CA. RDS chains to a private Amazon root. So when the
+// SSL mode verifies the server's certificate against a CA bundle, Open builds
+// the *tls.Config itself and passes it to pgdriver with WithTLSConfig. Open
+// applies it after WithDSN, so it replaces the TLS config the DSN produced. The
+// disable and require modes, used locally and in CI, have no root of trust, so
+// Open leaves them to the DSN.
 func (d *PostgresDriver) Open(dsn string) (*sql.DB, error) {
 	opts := []pgdriver.Option{pgdriver.WithDSN(dsn)}
 
@@ -52,11 +52,11 @@ func (d *PostgresDriver) Open(dsn string) (*sql.DB, error) {
 	return sql.OpenDB(pgdriver.NewConnector(opts...)), nil
 }
 
-// tlsConfig builds the TLS config for the CA-verifying SSL modes and returns nil
-// for every other mode, leaving those to pgdriver's own DSN parsing. verify-full
-// verifies both the certificate chain (against the configured root CA bundle)
-// and the host name (ServerName), which is what proves the connection reached
-// the intended database rather than an impostor.
+// tlsConfig builds the TLS config for the SSL modes that verify against a CA. It
+// returns nil for every other mode, which pgdriver's DSN parsing handles.
+// verify-full checks the certificate chain against the configured root CA
+// bundle, and the host name against ServerName. The host name check proves the
+// connection reached the intended database and not another server.
 func (d *PostgresDriver) tlsConfig() (*tls.Config, error) {
 	switch d.cfg.SSLMode {
 	case "verify-ca", "verify-full":

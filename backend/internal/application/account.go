@@ -73,12 +73,12 @@ func NewAccountDeleter(users UserRepository, revoker SignInRevoker, logger *slog
 	return &AccountUsecase{users: users, revoker: revoker, logger: logger}
 }
 
-// Delete revokes every sign-in linked to the account first, so a failure
-// leaves the account whole to try again. Then it deletes the user, which
-// removes all of their data: sessions, identities, and every synced record,
-// locations included (BR-ACC-05). Other devices' sessions end with it; their
-// access tokens are checked without the database, so they keep working until
-// they expire, but every write with them fails with ErrAccountGone.
+// Delete revokes every sign-in linked to the account first, so a failure leaves
+// the account whole to try again. Then it deletes the user, which removes all
+// of their data: sessions, identities, and every synced record, locations
+// included (BR-ACC-05). Other devices' sessions end with the account. The API
+// checks their access tokens without the database, so the tokens keep working
+// until they expire. Every write with them fails with ErrAccountGone.
 func (u *AccountUsecase) Delete(ctx context.Context) error {
 	principal, ok := PrincipalFrom(ctx)
 	if !ok {
@@ -103,8 +103,9 @@ func (u *AccountUsecase) Delete(ctx context.Context) error {
 	return nil
 }
 
-// revoke revokes one sign-in. One without a token, or whose provider isn't
-// set up here, can't be revoked; that is logged, and the deletion goes on.
+// revoke revokes one sign-in. A sign-in without a token, or one whose provider
+// isn't set up here, can't be revoked. revoke logs it and lets the deletion go
+// on.
 func (u *AccountUsecase) revoke(ctx context.Context, identity LinkedIdentity) error {
 	if identity.Provider == ProviderDev {
 		return nil

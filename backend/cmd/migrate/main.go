@@ -54,13 +54,12 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "✘ Failed to open database connection:", err)
 		return 1
 	}
-	// The Runner hands connector.DB().DB to golang-migrate via WithInstance.
+	// The Runner passes connector.DB().DB to golang-migrate with WithInstance.
 	// golang-migrate's postgres driver closes that shared *sql.DB when the
-	// runner closes its migrate client, so by the time this deferred Close runs
-	// the handle is typically already closed. sql.DB.Close is idempotent and
-	// returns nil on a second call, so this neither errors nor double-frees; the
-	// defer stays to cover paths where the runner never builds a client (e.g. an
-	// early failure before migrate takes ownership).
+	// runner closes its migrate client. So this deferred Close usually runs on
+	// a closed handle. sql.DB.Close returns nil on a second call, so that is
+	// safe. The defer covers the paths where the runner never builds a client,
+	// e.g. a failure before golang-migrate gets the handle.
 	defer func() {
 		if err := connector.Close(); err != nil {
 			fmt.Fprintln(os.Stderr, "✘ Failed to close database connection:", err)
@@ -180,8 +179,8 @@ func runStatus(runner *migration.Runner) int {
 	return 0
 }
 
-// confirm prints the given warning and prompts for an interactive yes/no
-// answer, returning true only when the user affirmatively confirms.
+// confirm prints the given warning and asks the user to answer yes or no. It
+// returns true only when the user answers yes.
 func confirm(warning string) bool {
 	fmt.Println(warning)
 	fmt.Println("This is a destructive operation that may result in data loss.")

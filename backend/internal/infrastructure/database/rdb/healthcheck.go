@@ -22,7 +22,7 @@ func NewHealthProbe(connector *Connector) *HealthProbe {
 // Name reports the database under "database".
 func (*HealthProbe) Name() string { return "database" }
 
-// Critical is true: no route works without the database.
+// Critical returns true, because no route works without the database.
 func (*HealthProbe) Critical() bool { return true }
 
 // Check verifies the already-open database connection is reachable and returns

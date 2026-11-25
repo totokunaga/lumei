@@ -22,7 +22,7 @@ func assertSeededCategorySets(t *testing.T, resp response) {
 		regions = append(regions, set.Region)
 		sets[set.Region] = set
 	}
-	// Setup lists the regions in this order, "Other" (global) last (BR-SET-06).
+	// Setup lists the regions in this order, with the global "Other" set last (BR-SET-06).
 	require.Equal(t, []string{"jp", "eu", "us", "global"}, regions)
 
 	keys := func(set generated.CategorySet) []string {
@@ -56,7 +56,7 @@ func assertSeededCategorySets(t *testing.T, resp response) {
 		Key: "eat_out", Emoji: "🍔", Name: generated.LocalizedText{En: "Eat Out", Ja: "外食", Fr: "Restaurant"},
 	}, sets["jp"].Categories[0])
 
-	// The device region preselects a set; any EU member state maps to EU.
+	// The device region preselects a set. Any EU member state maps to EU.
 	assert.Equal(t, []string{"JP"}, sets["jp"].Countries)
 	assert.Equal(t, []string{"US"}, sets["us"].Countries)
 	assert.Len(t, sets["eu"].Countries, 27)

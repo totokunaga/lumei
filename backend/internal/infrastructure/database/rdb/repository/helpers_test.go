@@ -13,15 +13,14 @@ import (
 	"github.com/uptrace/bun/dialect/pgdialect"
 )
 
-// errConnReset stands in for any error the driver surfaces from a statement that
-// is neither a constraint violation nor a missing row. The repositories only ever
-// wrap it, so its text is arbitrary; what the cases assert is the wrapper.
+// errConnReset stands in for any error the driver returns from a statement that
+// is neither a constraint violation nor a missing row. The repositories only wrap
+// it, so its text doesn't matter. The cases check the wrapper.
 var errConnReset = errors.New("connection reset")
 
 // errRowsAffected stands in for a driver that accepts the statement but cannot
-// report how many rows it touched. That count is what distinguishes an updated
-// row from a missing one, so losing it has to be an error rather than a silent
-// success.
+// report how many rows it changed. That count tells an updated row from a
+// missing one, so losing it must be an error and not a success.
 var errRowsAffected = errors.New("rows affected boom")
 
 type testRepositoryInput[I, O, M any] struct {
@@ -34,20 +33,18 @@ type testRepositoryInput[I, O, M any] struct {
 	// setupMocks configures mock expectations before the repository method is executed.
 	setupMocks func(M)
 
-	// setupFunc is called before the repository method is executed to ensure
-	// prerequisites are met.
+	// setupFunc runs before the repository method and sets up what it needs.
 	setupFunc func()
 
-	// assertFunc is called to assert the output and error returned by the
-	// repository method execution.
+	// assertFunc checks the output and error the repository method returns.
 	assertFunc func(t *testing.T, output, expected O, err error, expectedErrMsg string)
 }
 
-// runRepositoryTestCases executes a slice of repository test cases.
-// newTestEnv is called per subtest to create fresh mocks and repository instances.
-// It receives a gomock.Controller, a *bun.DB backed by sqlmock, and the sqlmock.Sqlmock
-// so that test environments can set up both interface mocks and database expectations.
-// execute is called to invoke the repository method with the given input and mocks.
+// runRepositoryTestCases runs a slice of repository test cases.
+// Each subtest calls newTestEnv to create fresh mocks and repository instances.
+// newTestEnv gets a gomock.Controller, a *bun.DB backed by sqlmock, and the sqlmock.Sqlmock,
+// so a test environment can set up both interface mocks and database expectations.
+// execute calls the repository method with the given input and mocks.
 func runRepositoryTestCases[I, O, M any](
 	t *testing.T,
 	tests []testRepositoryInput[I, O, M],
@@ -77,7 +74,7 @@ func runRepositoryTestCases[I, O, M any](
 
 			var output O
 			func() {
-				// Handle panics and treat it as error
+				// Treat a panic as an error.
 				defer func() {
 					if r := recover(); r != nil {
 						err = fmt.Errorf("%v", r)
@@ -105,8 +102,8 @@ func assertError[O any](t *testing.T, output O, _ O, err error, expectedErrMsg s
 	assert.Contains(t, err.Error(), expectedErrMsg)
 }
 
-// assertErrorOnly asserts that the error contains the expected message without
-// checking the output value. Useful for void operations that return struct{}.
+// assertErrorOnly asserts that the error contains the expected message, and
+// doesn't check the output value. Use it for operations that return struct{}.
 func assertErrorOnly[O any](t *testing.T, _ O, _ O, err error, expectedErrMsg string) {
 	t.Helper()
 
@@ -125,9 +122,9 @@ func assertOutput[O any](t *testing.T, output, expected O, err error, _ string) 
 }
 
 // assertSentinel builds an assertFunc requiring the error to unwrap to the given
-// sentinel. Matching by identity rather than by message is what proves the
-// repository translated the driver's error into the domain's vocabulary, which is
-// the only thing the use cases can branch on.
+// sentinel. Matching the sentinel, not the message, proves the repository
+// translated the driver's error into an application error. The use cases can
+// branch only on those errors.
 func assertSentinel[O any](sentinel error) func(*testing.T, O, O, error, string) {
 	return func(t *testing.T, _, _ O, err error, _ string) {
 		t.Helper()
@@ -138,10 +135,10 @@ func assertSentinel[O any](sentinel error) func(*testing.T, O, O, error, string)
 }
 
 // assertWrappedNotSentinel builds an assertFunc for an error the repository must
-// pass through with context but must NOT translate. Asserting the absence of the
-// sentinels is the point: a dropped connection reported as a missing row would
-// turn a transient fault into a 404 and hide an outage. More than one sentinel is
-// passed when a single statement could plausibly have raised any of them.
+// wrap with context but not translate. The check is that none of the sentinels
+// match. A dropped connection reported as a missing row would turn a transient
+// fault into a 404 and hide an outage. Pass more than one sentinel when a single
+// statement could return any of them.
 func assertWrappedNotSentinel[O any](sentinels ...error) func(*testing.T, O, O, error, string) {
 	return func(t *testing.T, _, _ O, err error, expectedErrMsg string) {
 		t.Helper()

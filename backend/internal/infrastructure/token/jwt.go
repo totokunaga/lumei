@@ -89,8 +89,8 @@ func (i *JWTIssuer) Issue(claims application.AccessClaims) (string, error) {
 }
 
 // Verify checks the token's signature against the key its header names, and
-// its issuer, audience, and expiry at now. There is no leeway: the API is
-// the only issuer, so there is no clock skew to allow for.
+// its issuer, audience, and expiry at now. It allows no clock skew, because
+// the API is the only issuer.
 func (i *JWTIssuer) Verify(token string, now time.Time) (application.AccessClaims, error) {
 	parsed, err := jwt.ParseSigned(token, []jose.SignatureAlgorithm{jose.ES256})
 	if err != nil {

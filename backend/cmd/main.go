@@ -15,25 +15,24 @@ import (
 )
 
 func main() {
-	// os.Exit is confined to main so it runs only after run's defers (cleanup,
-	// signal stop) have unwound. Calling it inside run would skip them, leaving
-	// the database connection unclosed.
+	// main calls os.Exit only after run returns, so run's deferred cleanup and
+	// signal stop run first. Calling os.Exit inside run would skip them and
+	// leave the database connection open.
 	if err := run(); err != nil {
 		slog.Error("server exited with error", "error", err)
 		os.Exit(1)
 	}
 }
 
-// run builds and runs the application, returning an error instead of exiting so
-// that deferred cleanup always executes before the process terminates.
+// run builds and runs the application. It returns an error instead of exiting,
+// so deferred cleanup runs before the process ends.
 func run() error {
-	// Set the gin mode once, here at the single startup site, before
-	// InitializeApp builds the engine via gin.New(). gin.SetMode mutates a
-	// package-level global, so it must not live in a constructor that tests
-	// and production both invoke. GIN_MODE is read directly from the
-	// environment (not via config) because the mode must be set before
-	// di.InitializeApp loads the configuration. An unset GIN_MODE defaults to
-	// release.
+	// Set the gin mode once, here at startup, before InitializeApp builds the
+	// engine with gin.New(). gin.SetMode changes a package-level global, so it
+	// can't go in a constructor that tests and production both call. GIN_MODE
+	// comes straight from the environment, not from config, because the mode
+	// must be set before di.InitializeApp loads the configuration. An unset
+	// GIN_MODE means release.
 	mode := os.Getenv(gin.EnvGinMode)
 	if mode == "" {
 		mode = gin.ReleaseMode
@@ -48,10 +47,10 @@ func run() error {
 
 	logger := app.Logger
 
-	// Install the configured logger as the slog default once, here at the single
-	// startup site, so package-level slog calls (e.g. the slog.Error in main)
-	// share the same handler. This global side effect is kept out of the logger
-	// factory so per-test di.InitializeApp calls never race on the default.
+	// Set the configured logger as the slog default once, here at startup, so
+	// package-level slog calls such as the slog.Error in main use the same
+	// handler. The logger factory doesn't set the global default, so per-test
+	// di.InitializeApp calls never race on it.
 	slog.SetDefault(logger)
 
 	// Cancel the context when a termination signal is received.

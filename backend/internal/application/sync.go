@@ -12,7 +12,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// Syncing the records the app keeps on the device (BR-OFF-01 to BR-OFF-05).
+// This file holds the use case that syncs the records the app keeps on the
+// device (BR-OFF-01 to BR-OFF-05).
 // See docs/architecture/offline-sync.md for the protocol and conflict rules.
 
 const (
@@ -49,7 +50,7 @@ type SyncRecord interface {
 	Validate() error
 }
 
-// SyncRow is one record, whole: its sync columns and its fields.
+// SyncRow is one whole record, with its sync columns and its fields.
 type SyncRow struct {
 	// ID is a lower-case UUID made on the device.
 	ID string
@@ -70,7 +71,8 @@ type StoredRow struct {
 	ChangeSeq int64
 }
 
-// SettingsRecord is the account's settings: one row, whose ID is the user ID.
+// SettingsRecord is the account's settings. It is one row, and its ID is the
+// user ID.
 type SettingsRecord struct {
 	Region            string
 	Currency          string
@@ -152,7 +154,7 @@ const (
 	OutcomeRejected PushOutcome = "rejected"
 )
 
-// Why a pushed row was rejected.
+// These codes say why the API rejected a pushed row.
 const (
 	// RejectInvalidRow means a field is missing or out of range.
 	RejectInvalidRow = "invalid_row"
@@ -170,7 +172,8 @@ type PushResult struct {
 	Table   SyncTable
 	ID      string
 	Outcome PushOutcome
-	// Code says why a rejected row was rejected; empty otherwise.
+	// Code says why the API rejected the row. It is empty for the other
+	// outcomes.
 	Code string
 }
 
@@ -198,9 +201,10 @@ type SyncWriter interface {
 	// Save stores the row as the user's next change, replacing any stored
 	// version.
 	Save(ctx context.Context, row SyncRow) error
-	// CategoryNameTaken reports whether another of the user's categories than
-	// the one with exceptID, archived or not but not deleted, has the name,
-	// ignoring case and surrounding spaces (BR-CAT-04).
+	// CategoryNameTaken reports whether another of the user's categories has
+	// the name. It skips the category with exceptID and deleted categories, and
+	// counts archived ones. The match ignores case and surrounding spaces
+	// (BR-CAT-04).
 	CategoryNameTaken(ctx context.Context, name string, exceptID string) (bool, error)
 	// CategoryInUse reports whether any of the user's expenses that aren't
 	// deleted has the category (BR-CAT-05).
@@ -340,11 +344,11 @@ func saveCategoryAware(ctx context.Context, w SyncWriter, row SyncRow) error {
 	return nil
 }
 
-// keepUsedCategory turns the deletion of a category an expense still has
-// into archiving it (BR-CAT-05, BR-CAT-03): another device recorded the
-// expense before the deletion reached the API. The archive is dated when the
-// user deleted it, unless it was archived already. Other rows are returned
-// unchanged.
+// keepUsedCategory turns the deletion of a category that an expense still has
+// into an archive (BR-CAT-05, BR-CAT-03). This happens when another device
+// recorded the expense before the deletion reached the API. The archive is
+// dated when the user deleted the category, unless the category was archived
+// already. Other rows are returned unchanged.
 func keepUsedCategory(ctx context.Context, w SyncWriter, row SyncRow) (SyncRow, error) {
 	category, ok := row.Record.(CategoryRecord)
 	if !ok || row.DeletedAt == nil {
@@ -364,12 +368,12 @@ func keepUsedCategory(ctx context.Context, w SyncWriter, row SyncRow) (SyncRow, 
 	return row, nil
 }
 
-// reviveCategory brings back, archived, the deleted category of an expense
-// that reaches the API after the deletion did (BR-CAT-05): its device
-// recorded it before it learned of the deletion. This is the one change that
-// undoes a deletion, so the expense keeps its category. The category is
-// stored as a new change, so every device pulls it back; its name is
-// numbered if another category has taken it since (BR-CAT-04).
+// reviveCategory restores, as archived, the deleted category of an expense that
+// reaches the API after the deletion (BR-CAT-05). The expense's device recorded
+// it before the device learned of the deletion. This is the one change that
+// undoes a deletion, so the expense keeps its category. The category is stored
+// as a new change, so every device pulls it back. Its name is numbered if
+// another category has taken the name since (BR-CAT-04).
 func reviveCategory(ctx context.Context, w SyncWriter, userID uuid.UUID, row SyncRow) error {
 	expense, ok := row.Record.(ExpenseRecord)
 	if !ok || row.DeletedAt != nil {
@@ -440,7 +444,7 @@ func (u *SyncUsecase) Pull(ctx context.Context, since int64) (PullResult, error)
 		return PullResult{}, ErrUnauthenticated
 	}
 
-	// One more than the limit says whether more are waiting.
+	// Fetching one row more than the limit shows whether more rows are waiting.
 	stored, err := u.records.Changes(ctx, principal.User.ID, since, PullLimit+1)
 	if err != nil {
 		return PullResult{}, fmt.Errorf("failed to read the changes: %w", err)

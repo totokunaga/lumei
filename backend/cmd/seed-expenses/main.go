@@ -32,8 +32,8 @@ import (
 	"github.com/totokunaga/lumei/backend/internal/infrastructure/database/rdb/driver"
 )
 
-// localHosts are the database hosts the tool writes to: only a database on
-// this machine, so it never touches a shared environment.
+// localHosts are the database hosts the tool writes to. They are all on this
+// machine, so the tool never touches a shared environment.
 var localHosts = []string{"localhost", "127.0.0.1", "::1"}
 
 const dateLayout = "2006-01-02"
@@ -295,7 +295,7 @@ func sumByDay(ctx context.Context, tx bun.Tx, table string, userID uuid.UUID, p 
 // generate makes the expenses for each past day without any, keeping spending
 // so far at or under the limit on every day up to today (BR-CALC-06):
 // `limit(d) = budget(d) × n / period days`, rounded down. Saved expenses count
-// at their full amount, big purchases too, which is never less than the
+// at their full amount, big purchases included. That is never less than the
 // chart's spread of them.
 func generate(
 	p period, today time.Time, b budget, categories []category, unit int64, random *rand.Rand,
@@ -316,7 +316,7 @@ func generate(
 		sum += b.spent[i]
 		cumulative[i] = sum
 	}
-	// The most a day can add: what every day from it to today has left under its limit.
+	// A day can add at most what every day from it to today has left under its limit.
 	room := func(from int) int64 {
 		least := int64(-1)
 		for i := from; i <= last; i++ {
@@ -331,7 +331,7 @@ func generate(
 	var expenses []expense
 	for i := range last {
 		if b.spent[i] > 0 {
-			continue // the day already has expenses: keep them as they are
+			continue // the day already has expenses, so keep them as they are
 		}
 		// Between 30% and 110% of an even day's share, never past the limit.
 		total := min(room(i), int64(float64(daily)*(0.3+0.8*random.Float64())))

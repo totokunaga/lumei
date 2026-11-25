@@ -51,7 +51,7 @@ func TestRouterRun(t *testing.T) {
 			configure: func(cfg *config.ServerConfig) { cfg.Port = "-1" },
 			getHealth: ok,
 			act:       func(*testing.T, string, context.CancelFunc) {},
-			// Nothing cancels the context: Run must return on its own.
+			// Nothing cancels the context, so Run must return on its own.
 			expectedErrMsg: "server error",
 		},
 		{

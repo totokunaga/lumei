@@ -17,8 +17,9 @@ import (
 
 const requestIDHeader = "X-Request-Id"
 
-// RequestID reuses the caller's X-Request-Id or generates one, and stores it in
-// the request context (for slog extraction) and the response header.
+// RequestID reuses the caller's X-Request-Id or generates one. It stores the ID
+// in the request context, where the slog handler reads it, and in the response
+// header.
 func RequestID() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		requestID := c.GetHeader(requestIDHeader)
@@ -34,9 +35,9 @@ func RequestID() gin.HandlerFunc {
 	}
 }
 
-// Logging writes one access-log line per request. A successful (< 400)
-// response to a request matching skipSuccess is not logged, so frequent health
-// probes do not flood the log. skipSuccess may be nil.
+// Logging writes one access-log line per request. It doesn't log a response
+// under 400 to a request matching skipSuccess, so health probes don't fill the
+// log. skipSuccess may be nil.
 func Logging(log *slog.Logger, skipSuccess func(*gin.Context) bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
