@@ -139,6 +139,18 @@ describe('Period budget editors (BR-INC-01, BR-TGT-01)', () => {
     expect(await screen.findByLabelText('Saving target: ¥250,000')).toBeOnTheScreen();
   });
 
+  it('opens the fixed expenses editor from the home screen’s expense list (BR-DSH-06)', async () => {
+    await SecureStore.setItemAsync('lumei.session', JSON.stringify(storedSessionFor()));
+    await finishedSetup();
+    mockApi({ ...syncApi, 'GET /me': json(200, testUser) });
+    await renderRouter(routes, { initialUrl: '/' });
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'House Rent, ¥100,000' }));
+
+    expect(await screen.findByText(/^For Nov 1 – Nov 30\./)).toBeOnTheScreen();
+    expect(screen).toHavePathname(expect.stringMatching(/\/fixed-expenses$/));
+  });
+
   it('closes without saving', async () => {
     await openSummary();
 

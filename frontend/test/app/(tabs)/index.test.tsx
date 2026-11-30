@@ -197,12 +197,13 @@ describe('HomeScreen', () => {
       'Eat Out, ¥32,000, Nov 12, 12:00 PM, big purchase',
     ]);
     expect(screen.getByText('Big purchase')).toBeOnTheScreen();
-    // Each day has a heading with its total; the rows show only their time (BR-DSH-06).
+    // The fixed expenses, then each day, have a heading with their total; the rows show only their time (BR-DSH-06).
     const dayHeadings = screen
       .getAllByRole('header')
       .map((h) => h.props.accessibilityLabel)
       .filter((label) => label?.endsWith('in total') && !label.startsWith('Spending by category'));
     expect(dayHeadings).toEqual([
+      'Fixed expenses: ¥100,000 in total',
       'Today: ¥2,000 in total',
       'Yesterday: ¥800 in total',
       'November 12: ¥32,000 in total',
@@ -310,6 +311,23 @@ describe('HomeScreen', () => {
     expect(screen.getByRole('button', { name: 'November 2026' })).toBeOnTheScreen();
     expect(screen.getByLabelText('Add expense')).toBeOnTheScreen();
     expectShown('Remaining today', '¥9,375');
+  });
+
+  it('starts the expense list with the fixed expenses, hidden by a filter (BR-DSH-06, BR-EXP-10)', async () => {
+    await finishedSetup();
+    await savedExpenses([
+      { amount: 2_000, date: '2026-11-15' },
+      { amount: 30_000, date: '2026-11-14', isBigPurchase: true },
+    ]);
+    await openUserDatabase(testUser.id);
+    await renderHome();
+
+    expect(screen.getByLabelText('Fixed expenses: ¥100,000 in total')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'House Rent, ¥100,000' })).toBeOnTheScreen();
+
+    // Fixed expenses have no category and aren't big purchases, so a filter leaves them out.
+    await fireEvent.press(screen.getByRole('button', { name: 'Big purchases' }));
+    expect(screen.queryByRole('button', { name: 'House Rent, ¥100,000' })).toBeNull();
   });
 
   it('says so when the period has no expenses yet', async () => {

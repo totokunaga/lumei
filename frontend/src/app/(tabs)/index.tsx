@@ -19,6 +19,7 @@ import { QUICK_ADD_SIZE, QuickAddButton } from '@/components/quick-add-button';
 import { ResultCard } from '@/components/result-card';
 
 import { PeriodCard, TodayCard, WeekCard } from '@/components/status-cards';
+import type { EditableItem } from '@/components/summary-rows';
 import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
 import {
@@ -65,7 +66,7 @@ import { useScrollRoom } from '@/lib/scroll-room';
  * at its end. Under
  * either, the chart (BR-CHT-01) and, swiped to beside it, the period's
  * spending by category (BR-HIS-04), its last 5 days opening to their numbers and
- * expenses (BR-CHT-04), and its expenses
+ * expenses (BR-CHT-04), and its fixed expenses, then its expenses
  * by day, newest first, each day with its total (BR-DSH-06), filtered by
  * categories or to the big purchases (BR-EXP-10); tapping a category’s
  * spending filters to it. The filter resets on another period. Every number is worked out on the device from the
@@ -106,7 +107,7 @@ export default function HomeScreen() {
       expenses,
       spending: spendingByCategory(expenses),
       extraIncome: readPeriodExtraIncome(db, day),
-      plannedIncome: period ? (readPeriodItems(db, period.id)?.incomes ?? []) : [],
+      items: period ? readPeriodItems(db, period.id) : null,
       status: records && current ? todayStatus(records, today) : null,
       week: records && current ? weekStatus(records, today) : null,
       // A past period's totals as they stood at its end (BR-HIS-01).
@@ -168,10 +169,12 @@ export default function HomeScreen() {
     setShownDay(period && !inPeriod(period, today) ? period.start : null);
   const money = (amount: Minor) => formatMoney(amount, data.currency, i18n.language);
   // Each day's heading, then its expenses or extra income, newest first
-  // (BR-DSH-06); the income list starts with the planned income.
+  // (BR-DSH-06). The income list starts with the planned income, and the
+  // unfiltered expense list with the fixed expenses, which have no day or
+  // category for a filter to match.
   const items = useMemo((): ListItem[] => {
     if (list === 'expenses') {
-      return groupByDay(shownExpenses).flatMap((day): ListItem[] => [
+      const days = groupByDay(shownExpenses).flatMap((day): ListItem[] => [
         { kind: 'day', date: day.date, total: day.total, income: false },
         ...day.expenses.map((expense, index): ListItem => ({
           kind: 'expense',
@@ -180,6 +183,13 @@ export default function HomeScreen() {
           last: index === day.expenses.length - 1,
         })),
       ]);
+      if (filter.kind !== 'all') {
+        return days;
+      }
+      return [
+        { kind: 'planned', of: 'fixed-expenses' },
+        ...(days.length > 0 ? days : [{ kind: 'nothing' } as const]),
+      ];
     }
     const days = groupByDay(data.extraIncome).flatMap((day): ListItem[] => [
       { kind: 'day', date: day.date, total: day.total, income: true },
@@ -190,14 +200,20 @@ export default function HomeScreen() {
         last: index === day.expenses.length - 1,
       })),
     ]);
-    return [{ kind: 'planned' }, ...(days.length > 0 ? days : [{ kind: 'noExtra' } as const])];
-  }, [list, shownExpenses, data.extraIncome]);
+    return [
+      { kind: 'planned', of: 'income' },
+      ...(days.length > 0 ? days : [{ kind: 'nothing' } as const]),
+    ];
+  }, [list, shownExpenses, filter.kind, data.extraIncome]);
   const openExpense = useCallback((id: string) => router.push(`/expense/${id}`), [router]);
   const removeExpense = useCallback(
     (id: string) => void deleteExpenseWithUndo(id, t('undo.expenseDeleted')),
     [t],
   );
   const openIncome = useCallback((id: string) => router.push(`/income/${id}`), [router]);
+  /** Opens the editor of the period's planned income or fixed expenses (BR-INC-01). */
+  const openItems = (of: 'income' | 'fixed-expenses') =>
+    data.period && router.push(`/period/${data.period.id}/${of}`);
   /** Opens a day of the chart: its numbers and its expenses (BR-CHT-04). */
   const openDay = useCallback((date: IsoDate) => router.push(`/day/${date}`), [router]);
   const removeIncome = useCallback(
@@ -346,6 +362,8 @@ export default function HomeScreen() {
               return item.expense.id;
             case 'income':
               return item.income.id;
+            case 'planned':
+              return `planned-${item.of}`;
             default:
               return item.kind;
           }
@@ -387,17 +405,31 @@ export default function HomeScreen() {
                 />
               );
             case 'planned':
-              return (
-                <PlannedIncome
-                  items={data.plannedIncome}
+              return item.of === 'income' ? (
+                <PlannedItems
+                  title={t('home.planned')}
+                  addLabel={t('home.addPlannedIncome')}
+                  items={data.items?.incomes ?? []}
                   money={money}
-                  onPress={() => data.period && router.push(`/period/${data.period.id}/income`)}
+                  onPress={() => openItems('income')}
+                />
+              ) : (
+                <PlannedItems
+                  title={t('home.fixedExpenses')}
+                  addLabel={t('home.addFixedExpenses')}
+                  items={data.items?.fixedExpenses ?? []}
+                  money={money}
+                  onPress={() => openItems('fixed-expenses')}
                 />
               );
-            case 'noExtra':
+            case 'nothing':
               return (
                 <Text className="px-1 pt-7 text-base text-gray-500 dark:text-gray-400">
-                  {t('home.noExtraIncome')}
+                  {list === 'income'
+                    ? t('home.noExtraIncome')
+                    : data.current
+                      ? t('home.noExpenses')
+                      : t('home.noExpensesInPeriod')}
                 </Text>
               );
           }
@@ -408,14 +440,11 @@ export default function HomeScreen() {
         maintainVisibleContentPosition={{ disabled: true }}
         onLayout={room.onLayout}
         onContentSizeChange={room.onContentSizeChange}
+        // Only a filtered expense list can be empty; the others always start with their planned items.
         ListEmptyComponent={
           data.records ? (
             <Text className="px-1 py-3 text-base text-gray-500 dark:text-gray-400">
-              {data.expenses.length > 0
-                ? t('spending.noMatch')
-                : data.current
-                  ? t('home.noExpenses')
-                  : t('home.noExpensesInPeriod')}
+              {t('spending.noMatch')}
             </Text>
           ) : null
         }
@@ -521,20 +550,29 @@ type ListItem =
   | { kind: 'day'; date: IsoDate; total: Minor; income: boolean }
   | { kind: 'expense'; expense: ListedExpense; first: boolean; last: boolean }
   | { kind: 'income'; income: ListedIncome; first: boolean; last: boolean }
-  | { kind: 'planned' }
-  | { kind: 'noExtra' };
+  /** The period's planned income or fixed expenses, as one card opening their editor. */
+  | { kind: 'planned'; of: Extract<EditableItem, 'income' | 'fixed-expenses'> }
+  /** What the list says without any day: no extra income, or no expenses yet. */
+  | { kind: 'nothing' };
 
 /**
- * Renders the period's planned income at the top of the income list
- * (BR-DSH-06): a heading with its total, and one card listing the items,
- * which opens the planned income editor (BR-INC-01). Without items, the card
- * offers to add some.
+ * Renders the period's planned income or fixed expenses at the top of their
+ * list (BR-DSH-06): a heading with their total, and one compact card, the
+ * same height for any number of items, naming them on one line, e.g.
+ * "Tuition, Netflix, Water, …", with how many there are. It opens their
+ * editor (BR-INC-01, BR-INC-02), which lists them in full; screen readers
+ * hear every item with its amount. Without items, the card offers to add
+ * some, e.g. "Add fixed expenses".
  */
-function PlannedIncome({
+function PlannedItems({
+  title,
+  addLabel,
   items,
   money,
   onPress,
 }: {
+  title: string;
+  addLabel: string;
   items: { id: string; name: string; amount: Minor }[];
   money: (amount: Minor) => string;
   onPress: () => void;
@@ -543,37 +581,38 @@ function PlannedIncome({
   const total = items.reduce((sum, item) => sum + item.amount, 0);
   return (
     <View>
-      <DayHeading label={t('home.planned')} total={money(total)} />
+      <DayHeading label={title} total={money(total)} />
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel={
           items.length > 0
             ? items.map((item) => `${item.name}, ${money(item.amount)}`).join('; ')
-            : t('home.addPlannedIncome')
+            : addLabel
         }
         accessibilityHint={t('home.editHint')}
         onPress={onPress}
-        className="gap-3 rounded-3xl bg-gray-100 px-4 py-4 dark:bg-gray-900"
+        className="min-h-14 flex-row items-center gap-3 rounded-3xl bg-gray-100 px-4 py-3 dark:bg-gray-900"
       >
         {items.length > 0 ? (
-          items.map((item) => (
-            <View key={item.id} className="flex-row items-center justify-between gap-4">
-              <Text
-                numberOfLines={1}
-                className="flex-shrink text-base font-semibold text-black dark:text-white"
-              >
-                {item.name}
-              </Text>
-              <Text className="text-base font-semibold text-black dark:text-white">
-                {money(item.amount)}
-              </Text>
-            </View>
-          ))
+          // One line of names, however many items: the editor lists them in full.
+          <View className="flex-1 gap-0.5">
+            <Text numberOfLines={1} className="text-base font-semibold text-black dark:text-white">
+              {items.map((item) => item.name).join(', ')}
+            </Text>
+            <Text className="text-sm text-gray-500 dark:text-gray-400">
+              {t('home.itemCount', { count: items.length })}
+            </Text>
+          </View>
         ) : (
-          <Text className="text-base font-semibold text-emerald-600 dark:text-emerald-400">
-            {t('home.addPlannedIncome')}
+          <Text className="flex-1 text-base font-semibold text-emerald-600 dark:text-emerald-400">
+            {addLabel}
           </Text>
         )}
+        <SymbolView
+          name={{ ios: 'chevron.right', android: 'chevron_right' }}
+          size={12}
+          tintColor="#9CA3AF"
+        />
       </PressableScale>
     </View>
   );
