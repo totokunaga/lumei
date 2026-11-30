@@ -257,12 +257,12 @@ export const periodResult = (records: PeriodRecords): PeriodResult => {
 export interface PeriodSummary {
   /** Planned income (BR-INC-01). */
   income: Minor;
-  /** Extra income received so far (BR-INC-06). */
-  extraIncome: Minor;
   fixedExpenses: Minor;
-  bigPurchases: Minor;
   savingTarget: Minor;
-  /** The spending budget as of today (BR-CALC-02), which the period card measures spending against. */
+  /**
+   * The spending budget as of today (BR-CALC-02), extra income received so
+   * far included, which the period card measures spending against.
+   */
   budget: Minor;
   /** Every expense in the period so far, big purchases included (BR-CALC-08). */
   spentToDate: Minor;
@@ -279,15 +279,12 @@ export interface PeriodSummary {
  * @throws RangeError if today is outside the period.
  */
 export const periodSummary = (records: PeriodRecords, today: IsoDate): PeriodSummary => {
-  const expenses = expensesIn(records);
-  const spentToDate = sum(expenses.map((e) => e.amount));
+  const spentToDate = sum(expensesIn(records).map((e) => e.amount));
   const budget = spendingBudget(records, today);
   return {
     budget,
     income: sum(records.income),
-    extraIncome: extraIncomeBy(records, today),
     fixedExpenses: sum(records.fixedExpenses),
-    bigPurchases: sum(expenses.filter((e) => e.isBigPurchase).map((e) => e.amount)),
     savingTarget: records.savingTarget,
     spentToDate,
     budgetLeft: budget - spentToDate,

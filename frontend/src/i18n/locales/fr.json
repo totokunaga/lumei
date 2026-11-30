@@ -10,12 +10,10 @@
     "income": "Revenus prévus",
     "fixedExpenses": "Dépenses fixes",
     "savingTarget": "Objectif d'épargne",
-    "bigPurchases": "Gros achats",
     "spentToDate": "Dépensé jusqu'ici",
     "budgetLeft": "Budget restant",
-    "daysLeftLabel": "Jours restants",
-    "daysLeft_one": "{{count}} jour",
-    "daysLeft_other": "{{count}} jours",
+    "daysLeft_one": "{{count}} jour restant",
+    "daysLeft_other": "{{count}} jours restants",
     "addExpense": "Ajouter une dépense",
     "noPeriod": "Aucune période ne couvre encore aujourd'hui.",
     "labelled": "{{label}} : {{value}}",
@@ -27,7 +25,7 @@
     "bigPurchase": "Gros achat",
     "expenseLabel": "{{category}}, {{amount}}, {{when}}",
     "expenseLabelBig": "{{category}}, {{amount}}, {{when}}, gros achat",
-    "periodDetails": "Détail de la période",
+    "periodSummaryHint": "Affiche le résumé de la période",
     "pair": "{{first}}, {{second}}",
     "notSynced": "Pas encore synchronisé",
     "syncFailed": "Synchronisation impossible",
@@ -390,5 +388,8 @@
     "stat": "{{label}} : {{amount}}",
     "noExpenses": "Aucune dépense ce jour-là.",
     "bigPurchaseShare": "Les dépenses de ce jour incluent sa part des gros achats, répartis sur plusieurs jours. Ils sont listés à leur montant total."
+  },
+  "summary": {
+    "share": "{{label}} {{percent}} %"
   }
 }

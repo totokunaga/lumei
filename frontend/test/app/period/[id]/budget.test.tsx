@@ -1,5 +1,5 @@
 // The editors of a period's income, fixed expenses, and saving target,
-// opened from the home screen's summary (BR-INC-01 to BR-INC-05, BR-TGT-01
+// opened from the period's summary sheet (BR-INC-01 to BR-INC-05, BR-TGT-01
 // to BR-TGT-03).
 import { fireEvent, screen } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
@@ -25,18 +25,22 @@ const TIMERS = [
 
 /**
  * Opens home with the default setup (¥300,000 income, ¥100,000 fixed,
- * ¥50,000 target: ¥9,375 a day) and expands the summary.
+ * ¥50,000 target: ¥9,375 a day) and opens the summary from the title.
  */
 const openSummary = async () => {
   await SecureStore.setItemAsync('lumei.session', JSON.stringify(storedSessionFor()));
   await finishedSetup();
   mockApi({ ...syncApi, 'GET /me': json(200, testUser) });
   await renderRouter(routes, { initialUrl: '/' });
-  await fireEvent.press(await screen.findByLabelText('Period details'));
+  await fireEvent.press(await screen.findByRole('button', { name: 'November 2026' }));
+  await screen.findByLabelText('Planned income: ¥300,000');
 };
 
-const expectAllowance = async (amount: string) =>
+/** Closes the summary, and checks today's allowance on home. */
+const expectAllowance = async (amount: string) => {
+  await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
   expect(await screen.findByLabelText(new RegExp(`Daily allowance: ${amount}`))).toBeOnTheScreen();
+};
 
 describe('Period budget editors (BR-INC-01, BR-TGT-01)', () => {
   beforeAll(() => i18n.changeLanguage('en'));
@@ -74,7 +78,8 @@ describe('Period budget editors (BR-INC-01, BR-TGT-01)', () => {
     await fireEvent.press(screen.getByText('Save'));
 
     expect(await screen.findByLabelText(after)).toBeOnTheScreen();
-    expect(screen).toHavePathname('/');
+    // Saving returns to the summary (BR-DSH-03).
+    expect(screen).toHavePathname(expect.stringMatching(/^\/period\/[^/]+\/summary$/));
     await expectAllowance(allowance);
   });
 

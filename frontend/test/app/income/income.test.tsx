@@ -97,7 +97,8 @@ describe('Extra income (BR-INC-06)', () => {
     ]);
     // (¥150,000 + ¥3,000) / 16 days left.
     await allowance('¥9,562');
-    await expectExtra('¥3,000');
+    // ¥150,000 + ¥3,000, with nothing spent.
+    await expectBudgetLeft('¥153,000');
   });
 
   it('edits extra income, and names it "Extra income" without a description', async () => {
@@ -138,8 +139,8 @@ describe('Extra income (BR-INC-06)', () => {
   });
 });
 
-/** Checks the summary's extra income row, after expanding the card. */
-const expectExtra = async (amount: string) => {
-  await fireEvent.press(screen.getByLabelText('Period details'));
-  expect(screen.getByLabelText(`Extra income: ${amount}`)).toBeOnTheScreen();
+/** Checks the summary's budget left, which extra income adds to, after opening it from the title. */
+const expectBudgetLeft = async (amount: string) => {
+  await fireEvent.press(screen.getByRole('button', { name: 'November 2026' }));
+  expect(await screen.findByLabelText(`Budget left: ${amount}`)).toBeOnTheScreen();
 };

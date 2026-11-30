@@ -363,9 +363,7 @@ describe('periodSummary (BR-CALC-08, BR-DSH-03)', () => {
       today,
       expected: {
         income: 640_808,
-        extraIncome: 0,
         fixedExpenses: 70_577,
-        bigPurchases: 28_000,
         savingTarget: 400_000,
         budget: 170_231,
         spentToDate: 43_007,
@@ -507,10 +505,10 @@ describe('extra income (BR-INC-06, BR-CALC-02)', () => {
     expect(todayStatus(records, date).allowance).toBe(allowance);
   });
 
-  it('counts in the summary as received so far, and in the budget left', () => {
+  it('counts in the summary’s budget left as received so far', () => {
     expect(periodSummary(withExtra([expense('2026-11-01', 1_000)]), '2026-11-05')).toMatchObject({
       income: 20_000,
-      extraIncome: 3_000,
+      budget: 13_000,
       budgetLeft: 12_000,
     });
   });

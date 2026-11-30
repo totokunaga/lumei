@@ -75,8 +75,7 @@ describe('HomeScreen', () => {
         'Daily allowance': '¥9,375',
         'Spent today': '¥0',
         'Spent so far': '¥0',
-        'Budget left': '¥150,000',
-        'Days left': '16 days',
+        'Remaining this period (16 days)': '¥150,000',
       },
     },
     {
@@ -90,13 +89,8 @@ describe('HomeScreen', () => {
         'Remaining today': '¥4,750',
         'Daily allowance': '¥6,750',
         'Spent today': '¥2,000',
-        'Planned income': '¥300,000',
-        'Extra income': '¥0',
-        'Fixed expenses': '¥100,000',
-        'Saving target': '¥50,000',
-        'Big purchases': '¥32,000',
         'Spent so far': '¥44,000',
-        'Budget left': '¥106,000',
+        'Remaining this period (16 days)': '¥106,000',
       },
     },
     {
@@ -113,7 +107,7 @@ describe('HomeScreen', () => {
       expected: {
         'Over for this period': '-¥5,000',
         'Daily allowance': '¥0',
-        'Budget left': '-¥5,000',
+        'Remaining this period (16 days)': '-¥5,000',
       },
     },
   ])('shows $name', async ({ expenses, expected }) => {
@@ -122,18 +116,18 @@ describe('HomeScreen', () => {
     await openUserDatabase(testUser.id);
 
     await renderHome();
-    await fireEvent.press(screen.getByRole('button', { name: 'Period details' }));
 
     for (const [label, value] of Object.entries(expected)) {
       expectShown(label, value);
     }
-    // The period's name is the title (BR-PER-06); with no other period, there are no arrows.
-    expect(screen.getByRole('header', { name: 'November 2026' })).toBeOnTheScreen();
+    // The period's name is the title, which opens its summary (BR-PER-06, BR-DSH-03);
+    // with no other period, there are no arrows.
+    expect(screen.getByRole('button', { name: 'November 2026' })).toBeOnTheScreen();
     expect(screen.queryByLabelText('Previous period')).toBeNull();
     expect(screen.queryByLabelText('Next period')).toBeNull();
   });
 
-  it('shows today, this week, and the period side by side, the period expanding to its summary (BR-DSH-03, BR-DSH-07)', async () => {
+  it('shows today, this week, and the period side by side (BR-DSH-07)', async () => {
     await finishedSetup();
     await savedExpenses([
       { amount: 3_000, date: '2026-11-08' },
@@ -158,31 +152,7 @@ describe('HomeScreen', () => {
     expectShown('Spending budget', '¥150,000');
     // Its dots switch between them, today first.
     expect(screen.getByRole('tab', { name: 'Show Today' })).toBeSelected();
-
-    const toggle = screen.getByRole('button', { name: 'Period details' });
-    expect(screen.queryByText('Planned income')).toBeNull();
-    expect(toggle).not.toBeExpanded();
-
-    await fireEvent.press(toggle);
-    expectShown('Planned income', '¥300,000');
-    expect(toggle).toBeExpanded();
-
-    // Tapping anywhere on the card collapses it too.
-    await fireEvent.press(screen.getByText('Remaining this period (16 days)'));
-    expect(screen.queryByText('Planned income')).toBeNull();
-    expect(toggle).not.toBeExpanded();
-  });
-
-  it('collapses the period’s summary when another card is shown (BR-DSH-03)', async () => {
-    await finishedSetup();
-    await openUserDatabase(testUser.id);
-    await renderHome();
-
-    await fireEvent.press(screen.getByRole('tab', { name: 'Show This period' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Period details' }));
-    expectShown('Planned income', '¥300,000');
-
-    await fireEvent.press(screen.getByRole('tab', { name: 'Show Today' }));
+    // The summary is a sheet the title opens, not part of any card (BR-DSH-03).
     expect(screen.queryByText('Planned income')).toBeNull();
   });
 
@@ -327,7 +297,7 @@ describe('HomeScreen', () => {
 
     await fireEvent.press(screen.getByLabelText('Previous period'));
 
-    expect(screen.getByRole('header', { name: 'October 2026' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'October 2026' })).toBeOnTheScreen();
     // ¥300,000 income − ¥100,000 fixed − the October expense.
     expect(screen.getByLabelText(`Saved: ${saved}, ${verdict}`)).toBeOnTheScreen();
     expect(screen.getByLabelText(new RegExp(`^Eat Out, ¥${(october).toLocaleString('en')}, Oct 20`))).toBeOnTheScreen();
@@ -337,23 +307,9 @@ describe('HomeScreen', () => {
 
     await fireEvent.press(screen.getByLabelText('Next period'));
 
-    expect(screen.getByRole('header', { name: 'November 2026' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'November 2026' })).toBeOnTheScreen();
     expect(screen.getByLabelText('Add expense')).toBeOnTheScreen();
     expectShown('Remaining today', '¥9,375');
-  });
-
-  it('opens a past period’s editors from its result (BR-HIS-03)', async () => {
-    jest.setSystemTime(new Date(2026, 9, 15, 12));
-    await finishedSetup();
-    jest.setSystemTime(NOW);
-    const db = await openUserDatabase(testUser.id);
-    ensureCurrentPeriod(db, '2026-11-15', NOW.getTime());
-    await renderHome();
-
-    await fireEvent.press(screen.getByLabelText('Previous period'));
-
-    expect(screen.getByRole('button', { name: 'Planned income: ¥300,000' })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Saving target: ¥50,000' })).toBeOnTheScreen();
   });
 
   it('says so when the period has no expenses yet', async () => {

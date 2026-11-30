@@ -18,7 +18,6 @@ import { ProgressChart } from '@/components/progress-chart';
 import { QUICK_ADD_SIZE, QuickAddButton } from '@/components/quick-add-button';
 import { ResultCard } from '@/components/result-card';
 
-import type { EditableItem } from '@/components/summary-rows';
 import { PeriodCard, TodayCard, WeekCard } from '@/components/status-cards';
 import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
@@ -58,12 +57,12 @@ import { useScrollRoom } from '@/lib/scroll-room';
 
 /**
  * Renders the home screen, the Home tab. Its title names the period shown
- * (BR-PER-06), with arrows to the previous and next periods where there are
- * any (BR-HIS-01). For the current period: today's numbers (BR-DSH-01,
- * BR-DSH-02), with this week's and the period's a swipe to the left
- * (BR-DSH-07), the period's card expanding to its summary (BR-DSH-03), and
- * the button that records an expense (BR-EXP-09). For a past period: its
- * result (BR-HIS-02) as it stood at its end, editable (BR-HIS-03). Under
+ * (BR-PER-06) and opens the period's summary (BR-DSH-03), with arrows to the
+ * previous and next periods where there are any (BR-HIS-01). For the current
+ * period: today's numbers (BR-DSH-01, BR-DSH-02), with this week's and the
+ * period's a swipe to the left (BR-DSH-07), and the button that records an
+ * expense (BR-EXP-09). For a past period: its result (BR-HIS-02) as it stood
+ * at its end. Under
  * either, the chart (BR-CHT-01) and, swiped to beside it, the period's
  * spending by category (BR-HIS-04), its last 5 days opening to their numbers and
  * expenses (BR-CHT-04), and its expenses
@@ -84,8 +83,6 @@ export default function HomeScreen() {
   const [shownDay, setShownDay] = useState<IsoDate | null>(null);
   // Which list shows under the card; expenses first (BR-DSH-06).
   const [list, setList] = useState<'expenses' | 'income'>('expenses');
-  // Whether the period's card shows its summary; showing another card collapses it (BR-DSH-03).
-  const [periodExpanded, setPeriodExpanded] = useState(false);
   // The expense list's filter (BR-EXP-10), for the period it was chosen in.
   const [chosenFilter, setChosenFilter] = useState<{
     periodId: string | null;
@@ -169,8 +166,6 @@ export default function HomeScreen() {
   /** Shows a period, or the current one, which then follows today again. */
   const show = (period: { start: IsoDate; end: IsoDate } | null) =>
     setShownDay(period && !inPeriod(period, today) ? period.start : null);
-  const edit = (item: EditableItem) =>
-    data.period && router.push(`/period/${data.period.id}/${item}`);
   const money = (amount: Minor) => formatMoney(amount, data.currency, i18n.language);
   // Each day's heading, then its expenses or extra income, newest first
   // (BR-DSH-06); the income list starts with the planned income.
@@ -218,14 +213,20 @@ export default function HomeScreen() {
           label={t('home.previousPeriod')}
           onPress={data.neighbours.previous && (() => show(data.neighbours.previous))}
         />
-        <Text
-          accessibilityRole="header"
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          className="flex-shrink text-center text-xl font-semibold text-black dark:text-white"
-        >
-          {data.period ? formatPeriodName(data.period, i18n.language) : t('home.today')}
-        </Text>
+        {data.period ? (
+          <PeriodTitle
+            name={formatPeriodName(data.period, i18n.language)}
+            onPress={() => data.period && router.push(`/period/${data.period.id}/summary`)}
+          />
+        ) : (
+          <Text
+            accessibilityRole="header"
+            numberOfLines={1}
+            className="flex-shrink text-center text-xl font-semibold text-black dark:text-white"
+          >
+            {t('home.today')}
+          </Text>
+        )}
         <PeriodArrow
           direction="next"
           label={t('home.nextPeriod')}
@@ -240,7 +241,6 @@ export default function HomeScreen() {
             <CardPager
               key={`status-${data.period?.id}`}
               height="tallest"
-              onPageChange={(page) => page !== 2 && setPeriodExpanded(false)}
               pages={[
                 {
                   key: 'today',
@@ -255,21 +255,17 @@ export default function HomeScreen() {
                 {
                   key: 'period',
                   label: t('home.thisPeriod'),
-                  card: (
-                    <PeriodCard
-                      summary={data.summary}
-                      money={money}
-                      onEdit={edit}
-                      expanded={periodExpanded}
-                      onToggle={() => setPeriodExpanded((open) => !open)}
-                    />
-                  ),
+                  card: <PeriodCard summary={data.summary} money={money} />,
                 },
               ]}
             />
           ) : (
             data.result && (
-              <ResultCard result={data.result} summary={data.summary} money={money} onEdit={edit} />
+              <ResultCard
+                result={data.result}
+                savingTarget={data.summary.savingTarget}
+                money={money}
+              />
             )
           )}
           {data.chart &&
@@ -395,7 +391,7 @@ export default function HomeScreen() {
                 <PlannedIncome
                   items={data.plannedIncome}
                   money={money}
-                  onPress={() => edit('income')}
+                  onPress={() => data.period && router.push(`/period/${data.period.id}/income`)}
                 />
               );
             case 'noExtra':
@@ -480,6 +476,38 @@ function PeriodArrow({
             ? { ios: 'chevron.left', android: 'chevron_left' }
             : { ios: 'chevron.right', android: 'chevron_right' }
         }
+        size={14}
+        weight="semibold"
+        tintColor="#6B7280"
+      />
+    </PressableScale>
+  );
+}
+
+/**
+ * Renders the home screen's title, the period's name (BR-PER-06), as a
+ * button with a chevron that opens the period's summary (BR-DSH-03).
+ */
+function PeriodTitle({ name, onPress }: { name: string; onPress: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={name}
+      accessibilityHint={t('home.periodSummaryHint')}
+      onPress={onPress}
+      hitSlop={8}
+      className="flex-shrink flex-row items-center gap-1.5"
+    >
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        className="flex-shrink text-xl font-semibold text-black dark:text-white"
+      >
+        {name}
+      </Text>
+      <SymbolView
+        name={{ ios: 'chevron.down', android: 'expand_more' }}
         size={14}
         weight="semibold"
         tintColor="#6B7280"

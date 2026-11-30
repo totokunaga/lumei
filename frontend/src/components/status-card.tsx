@@ -1,10 +1,7 @@
-import { SymbolView } from 'expo-symbols';
-import { type ReactNode, useEffect } from 'react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, useColorScheme, View } from 'react-native';
+import { Text, useColorScheme, View } from 'react-native';
 import Animated, {
-  FadeIn,
-  FadeOut,
   interpolateColor,
   ReduceMotion,
   useAnimatedStyle,
@@ -17,13 +14,9 @@ import type { Minor } from '@/domain/money';
 
 import { CountingText } from './counting-text';
 import { type AllowanceLabels, DailyAmounts, DailyRing } from './daily-ring';
-import { EASE_OUT, listLayout } from './motion';
-import { PressableScale } from './pressable-scale';
+import { EASE_OUT } from './motion';
 
 const shift = { duration: 300, easing: EASE_OUT, reduceMotion: ReduceMotion.System };
-const turn = { duration: 250, easing: EASE_OUT, reduceMotion: ReduceMotion.System };
-const fadeIn = FadeIn.duration(200).easing(EASE_OUT).reduceMotion(ReduceMotion.System);
-const fadeOut = FadeOut.duration(150).easing(EASE_OUT).reduceMotion(ReduceMotion.System);
 
 /**
  * The card's fill for each band of the allowance used (BR-DSH-01): emerald,
@@ -61,11 +54,6 @@ export interface StatusCardProps {
   use: AllowanceUse;
   /** Formats an amount in the account currency, e.g. 4865 as "¥4,865". */
   money: (amount: Minor) => string;
-  /**
-   * What the card expands to, with its toggle's name; without it, the card
-   * doesn't expand.
-   */
-  details?: { label: string; content: ReactNode; expanded: boolean; onToggle: () => void };
 }
 
 /**
@@ -74,12 +62,8 @@ export interface StatusCardProps {
  * spent against what is allowed, as amounts and as a ring (`DailyRing`). The
  * hero shows below 0 as a negative amount, e.g. "-¥1,200" (BR-DSH-02). Each
  * amount counts to its new value, and the card eases between green, amber,
- * and red with `use`.
- *
- * Given `details`, a chevron at the top right expands it, as does tapping the
- * card; the details fade in and out as the card resizes. Each number reads
- * as one element to screen readers, with its settled value, and the chevron
- * is the toggle they use (BR-NFR-07).
+ * and red with `use`. Each number reads as one element to screen readers,
+ * with its settled value (BR-NFR-07).
  */
 export function StatusCard({
   hero,
@@ -89,15 +73,8 @@ export function StatusCard({
   labels,
   use,
   money,
-  details,
 }: StatusCardProps) {
   const { t } = useTranslation();
-  const expanded = details?.expanded ?? false;
-  const rotation = useSharedValue(0);
-  useEffect(() => {
-    rotation.set(withTiming(expanded ? 180 : 0, turn));
-  }, [expanded, rotation]);
-  const chevron = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.get()}deg` }] }));
   const dark = useColorScheme() === 'dark';
   const progress = useSharedValue<number>(BAND[use]);
 
@@ -112,73 +89,34 @@ export function StatusCard({
   const accent = ACCENT[use];
 
   return (
-    <Animated.View layout={listLayout} style={style} className="grow overflow-hidden rounded-3xl">
-      {/* The whole card toggles for a tap; screen readers use the chevron's button instead. */}
-      <Pressable
-        accessible={false}
-        disabled={!details}
-        onPress={details?.onToggle}
-        className="grow gap-3 p-6"
-      >
-        <View className="flex-row items-start gap-3">
-          <View className="flex-1 gap-2">
-            <View
-              accessible
-              accessibilityLabel={t('home.labelled', {
-                label: hero.label,
-                value: money(hero.value),
-              })}
-              className="gap-1"
-            >
-              <Text className={`text-sm font-medium uppercase ${accent}`}>{hero.label}</Text>
-              <CountingText
-                key={heroKey}
-                value={hero.value}
-                format={money}
-                adjustsFontSizeToFit
-                numberOfLines={1}
-                className={`text-6xl font-bold ${accent}`}
-              />
-            </View>
-            <DailyAmounts spent={spent} allowance={allowance} money={money} labels={labels} />
+    <Animated.View style={style} className="grow overflow-hidden rounded-3xl">
+      <View className="grow flex-row items-start gap-3 p-6">
+        <View className="flex-1 gap-2">
+          <View
+            accessible
+            accessibilityLabel={t('home.labelled', {
+              label: hero.label,
+              value: money(hero.value),
+            })}
+            className="gap-1"
+          >
+            <Text className={`text-sm font-medium uppercase ${accent}`}>{hero.label}</Text>
+            <CountingText
+              key={heroKey}
+              value={hero.value}
+              format={money}
+              adjustsFontSizeToFit
+              numberOfLines={1}
+              className={`text-6xl font-bold ${accent}`}
+            />
           </View>
-          {/* The chevron at the top right, level with the hero's label, and the ring under it.
-              A card without one keeps its space, so the rings line up across the cards. */}
-          <View className="items-end">
-            {details ? (
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel={details.label}
-                accessibilityState={{ expanded }}
-                hitSlop={12}
-                onPress={details.onToggle}
-                className="h-5 w-5 items-center justify-center"
-              >
-                <Animated.View style={chevron}>
-                  <SymbolView
-                    name={{ ios: 'chevron.down', android: 'expand_more' }}
-                    size={16}
-                    weight="semibold"
-                    tintColor="#9CA3AF"
-                    style={{ width: 16, height: 16 }}
-                  />
-                </Animated.View>
-              </PressableScale>
-            ) : (
-              <View className="h-5 w-5" />
-            )}
-            <View className="-mr-3 -mt-2">
-              <DailyRing spent={spent} allowance={allowance} money={money} labels={labels} />
-            </View>
-          </View>
+          <DailyAmounts spent={spent} allowance={allowance} money={money} labels={labels} />
         </View>
-
-        {details && expanded && (
-          <Animated.View entering={fadeIn} exiting={fadeOut}>
-            {details.content}
-          </Animated.View>
-        )}
-      </Pressable>
+        {/* The ring at the top right, where it sat under the old chevron, so the cards keep their look. */}
+        <View className="-mr-3 mt-3">
+          <DailyRing spent={spent} allowance={allowance} money={money} labels={labels} />
+        </View>
+      </View>
     </Animated.View>
   );
 }

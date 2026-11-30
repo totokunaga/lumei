@@ -10,12 +10,10 @@
     "income": "Planned income",
     "fixedExpenses": "Fixed expenses",
     "savingTarget": "Saving target",
-    "bigPurchases": "Big purchases",
     "spentToDate": "Spent so far",
     "budgetLeft": "Budget left",
-    "daysLeftLabel": "Days left",
-    "daysLeft_one": "{{count}} day",
-    "daysLeft_other": "{{count}} days",
+    "daysLeft_one": "{{count}} day left",
+    "daysLeft_other": "{{count}} days left",
     "addExpense": "Add expense",
     "noPeriod": "No period covers today yet.",
     "labelled": "{{label}}: {{value}}",
@@ -27,7 +25,7 @@
     "bigPurchase": "Big purchase",
     "expenseLabel": "{{category}}, {{amount}}, {{when}}",
     "expenseLabelBig": "{{category}}, {{amount}}, {{when}}, big purchase",
-    "periodDetails": "Period details",
+    "periodSummaryHint": "Shows the period's summary",
     "pair": "{{first}}, {{second}}",
     "notSynced": "Not synced yet",
     "syncFailed": "Couldn't sync",
@@ -390,5 +388,8 @@
     "stat": "{{label}}: {{amount}}",
     "noExpenses": "No expenses on this day.",
     "bigPurchaseShare": "This day's spending includes its share of big purchases, which are spread over several days. They're listed at their full amount."
+  },
+  "summary": {
+    "share": "{{label}} {{percent}}%"
   }
 }

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWindowDimensions, View } from 'react-native';
 import Animated, {
@@ -32,12 +32,10 @@ interface CardPagerProps {
   /**
    * How tall the cards are: `first`, the first card's height, which a later
    * card fills, scrolling its own content if needed; or `tallest`, the
-   * tallest card's, which every card stretches to, e.g. as one expands.
+   * tallest card's, which every card stretches to, e.g. home's status cards.
    * `first` when omitted.
    */
   height?: 'first' | 'tallest';
-  /** Hears which card is in view, by index, after a swipe or a dot's press. */
-  onPageChange?: (index: number) => void;
 }
 
 /**
@@ -51,7 +49,7 @@ interface CardPagerProps {
  * active one's fill follows the swipe; each dot is a button that shows its
  * card, so screen readers can switch too.
  */
-export function CardPager({ pages, height: sizing = 'first', onPageChange }: CardPagerProps) {
+export function CardPager({ pages, height: sizing = 'first' }: CardPagerProps) {
   const { t } = useTranslation();
   const reduceMotion = useReduceMotion();
   // The screen's width less the list's padding until the pager is laid out.
@@ -63,11 +61,6 @@ export function CardPager({ pages, height: sizing = 'first', onPageChange }: Car
   const scroller = useAnimatedRef<Animated.ScrollView>();
   const offset = useSharedValue(0);
   const step = width + GAP;
-  useEffect(() => {
-    onPageChange?.(current);
-    // Only a change of card is news; a new callback each render isn't.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current]);
 
   const onScroll = useAnimatedScrollHandler((event) => {
     offset.set(event.contentOffset.x);

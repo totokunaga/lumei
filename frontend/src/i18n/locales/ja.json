@@ -10,12 +10,10 @@
     "income": "予定収入",
     "fixedExpenses": "固定費",
     "savingTarget": "貯金目標",
-    "bigPurchases": "大きな買い物",
     "spentToDate": "これまでの支出",
     "budgetLeft": "残りの予算",
-    "daysLeftLabel": "残り日数",
-    "daysLeft_one": "{{count}}日",
-    "daysLeft_other": "{{count}}日",
+    "daysLeft_one": "あと{{count}}日",
+    "daysLeft_other": "あと{{count}}日",
     "addExpense": "支出を追加",
     "noPeriod": "今日を含む期間はまだありません。",
     "labelled": "{{label}}：{{value}}",
@@ -27,7 +25,7 @@
     "bigPurchase": "大きな買い物",
     "expenseLabel": "{{category}}、{{amount}}、{{when}}",
     "expenseLabelBig": "{{category}}、{{amount}}、{{when}}、大きな買い物",
-    "periodDetails": "今期の詳細",
+    "periodSummaryHint": "期間のまとめを表示します",
     "pair": "{{first}}、{{second}}",
     "notSynced": "未同期",
     "syncFailed": "同期できませんでした",
@@ -390,5 +388,8 @@
     "stat": "{{label}}：{{amount}}",
     "noExpenses": "この日の支出はありません。",
     "bigPurchaseShare": "この日の支出には、数日に分けた大きな買い物の分が含まれます。一覧には全額で表示されます。"
+  },
+  "summary": {
+    "share": "{{label}} {{percent}}%"
   }
 }

@@ -17,6 +17,7 @@ import EditIncomeScreen from '@/app/income/[id]';
 import NewIncomeScreen from '@/app/income/new';
 import PeriodFixedExpensesScreen from '@/app/period/[id]/fixed-expenses';
 import PeriodIncomeScreen from '@/app/period/[id]/income';
+import PeriodSummaryScreen from '@/app/period/[id]/summary';
 import PeriodTargetScreen from '@/app/period/[id]/target';
 import SignInScreen from '@/app/sign-in';
 import SetupLayout from '@/app/setup/_layout';
@@ -45,6 +46,7 @@ export const routes = {
   'period/[id]/income': PeriodIncomeScreen,
   'period/[id]/fixed-expenses': PeriodFixedExpensesScreen,
   'period/[id]/target': PeriodTargetScreen,
+  'period/[id]/summary': PeriodSummaryScreen,
   'category/new': NewCategoryScreen,
   'category/[id]': EditCategoryScreen,
   'day/[date]': DayScreen,

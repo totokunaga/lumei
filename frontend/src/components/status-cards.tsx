@@ -6,7 +6,6 @@ import type { Minor } from '@/domain/money';
 import type { Period } from '@/domain/period';
 
 import { StatusCard } from './status-card';
-import { type EditableItem, type SummaryRow, SummaryRows } from './summary-rows';
 
 /** Formats an amount in the account currency, e.g. 4865 as "¥4,865". */
 type Money = (amount: Minor) => string;
@@ -87,56 +86,16 @@ export function WeekCard({
 }
 
 /**
- * Renders the period's numbers (BR-DSH-03, BR-DSH-07): the budget left as
+ * Renders the period's numbers (BR-DSH-07): the budget left as
  * the hero (BR-CALC-08), under a label with the days left, e.g. "Remaining
  * this period (16 days)",
  * negative once the period is overspent (BR-DSH-02), and spending to date
  * against the spending budget. It is colored by the share of the budget
- * spent, in the same bands as today's card.
- *
- * It expands to the period summary: planned and extra income, fixed
- * expenses, the saving target, big purchases, spending to date, the budget
- * left, and the days left. Income, fixed expenses, and the target open their
- * editor.
+ * spent, in the same bands as today's card. The period's full summary is a
+ * sheet the home screen's title opens (BR-DSH-03).
  */
-export function PeriodCard({
-  summary,
-  money,
-  onEdit,
-  expanded,
-  onToggle,
-}: {
-  summary: PeriodSummary;
-  money: Money;
-  /** Opens the editor of the period's income, fixed expenses, or saving target (BR-INC-01, BR-TGT-01). */
-  onEdit: (item: EditableItem) => void;
-  /** Whether it shows the summary; the home screen collapses it when another card is shown. */
-  expanded: boolean;
-  onToggle: () => void;
-}) {
+export function PeriodCard({ summary, money }: { summary: PeriodSummary; money: Money }) {
   const { t } = useTranslation();
-
-  const rows: SummaryRow[] = [
-    { label: t('home.income'), value: summary.income, format: money, edit: 'income' },
-    { label: t('home.extraIncome'), value: summary.extraIncome, format: money },
-    {
-      label: t('home.fixedExpenses'),
-      value: summary.fixedExpenses,
-      format: money,
-      edit: 'fixed-expenses',
-    },
-    { label: t('home.savingTarget'), value: summary.savingTarget, format: money, edit: 'target' },
-    { label: t('home.bigPurchases'), value: summary.bigPurchases, format: money },
-    { label: t('home.spentToDate'), value: summary.spentToDate, format: money },
-    // Budget left goes negative, in red, once the period is overspent (BR-DSH-02).
-    { label: t('home.budgetLeft'), value: summary.budgetLeft, format: money },
-    {
-      label: t('home.daysLeftLabel'),
-      value: summary.daysLeft,
-      format: (count) => t('home.daysLeft', { count }),
-    },
-  ];
-
   return (
     <StatusCard
       hero={{
@@ -153,12 +112,6 @@ export function PeriodCard({
       }}
       use={summary.budgetLeft < 0 ? 'critical' : allowanceUse(summary.spentToDate, summary.budget)}
       money={money}
-      details={{
-        label: t('home.periodDetails'),
-        content: <SummaryRows rows={rows} onEdit={onEdit} />,
-        expanded,
-        onToggle,
-      }}
     />
   );
 }
