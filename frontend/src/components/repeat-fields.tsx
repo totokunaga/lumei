@@ -22,7 +22,7 @@ import { TextField } from './text-field';
 
 /** An item's repeat as typed in its fields (BR-INC-07): the N stays text until it is saved. */
 export interface RepeatDraft {
-  /** `'none'` for once a period, or the unit of "every N units". */
+  /** `'none'` for no repeat, or the unit of "every N units". */
   unit: 'none' | RepeatUnit;
   /** The N of "every N units", as typed. */
   every: string;
@@ -41,7 +41,7 @@ export const repeatDraftSchema = z.object({
  * Fills a repeat's fields from a stored repeat, or with none.
  * @param from The first charge to offer when the user picks a repeat, e.g.
  *   from `defaultFirstCharge`.
- * @returns The draft: "Once a period" with an N of 1 and `from` for no repeat.
+ * @returns The draft: "None" with an N of 1 and `from` for no repeat.
  */
 export const repeatDraft = (repeat: Repeat | null, from: IsoDate): RepeatDraft => ({
   unit: repeat?.unit ?? 'none',
@@ -51,7 +51,7 @@ export const repeatDraft = (repeat: Repeat | null, from: IsoDate): RepeatDraft =
 
 /**
  * Reads a repeat as typed (BR-INC-07).
- * @returns The repeat, or null for once a period, and for an N that isn't a
+ * @returns The repeat, or null for none, and for an N that isn't a
  *   whole number from 1 to 99.
  */
 export const readRepeat = (draft: RepeatDraft): Repeat | null =>
@@ -64,7 +64,7 @@ export const readRepeat = (draft: RepeatDraft): Repeat | null =>
 /**
  * Checks whether a draft repeats but can't be saved: an N that isn't a whole
  * number from 1 to 99 (BR-INC-07).
- * @returns True for a repeating draft with no valid N; false for "Once a period".
+ * @returns True for a repeating draft with no valid N; false for "None".
  */
 export const isInvalidRepeat = (draft: RepeatDraft): boolean =>
   draft.unit !== 'none' && readRepeat(draft) === null;
@@ -72,7 +72,7 @@ export const isInvalidRepeat = (draft: RepeatDraft): boolean =>
 /**
  * Says how a repeat repeats, for a line under an item's name (BR-INC-07).
  * @returns e.g. "Weekly" for every week, "Every 2 weeks" for more, or null
- *   for once a period.
+ *   for none.
  */
 export const repeatSummary = (t: TFunction, repeat: Repeat | null): string | null =>
   !repeat
@@ -108,7 +108,7 @@ interface RepeatFieldsProps {
 }
 
 /**
- * Renders an item's repeat (BR-INC-07): "Repeats", with "Once a period" or a
+ * Renders an item's repeat (BR-INC-07): "Repeats", with "None" or a
  * unit, and for a repeating one its N, e.g. "Every 2 weeks", its first
  * payment or charge, and how often it is paid or charged in the period with
  * what that comes to, e.g. "4 times this period: ¥2,000" (BR-CALC-11).
@@ -135,7 +135,7 @@ export function RepeatFields({
         value={value.unit}
         onChange={(unit) => onChange({ ...value, unit })}
         options={[
-          { value: 'none', label: t('setup.items.repeat.once') },
+          { value: 'none', label: t('setup.items.repeat.noRepeat') },
           ...REPEAT_UNITS.map((unit) => ({
             value: unit,
             label: t(`setup.items.repeat.${unit}`),

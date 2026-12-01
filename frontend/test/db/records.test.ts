@@ -41,6 +41,7 @@ import {
   restoreIncome,
   reorderCategories,
   reorderFixedExpenses,
+  renameCategories,
   reorderIncomes,
   saveSetup,
   setBigPurchaseSpread,
@@ -330,7 +331,9 @@ describe('ensureCurrentPeriod (BR-PER-03)', () => {
 
     expect(ensureCurrentPeriod(db, '2026-11-25', 3_000)).toBe(1);
 
-    expect(readPeriodRecords(db, '2026-11-25')?.income).toEqual([{ amount: 700_000, repeat: null }]);
+    expect(readPeriodRecords(db, '2026-11-25')?.income).toEqual([
+      { amount: 700_000, repeat: null },
+    ]);
     expect(ensureCurrentPeriod(db, '2026-11-25', 4_000)).toBe(0);
   });
 
@@ -617,7 +620,9 @@ describe('planned income items (BR-INC-01, BR-INC-03 to BR-INC-05)', () => {
     const [copied] = readPeriodItems(db, november.id)!.incomes;
     updateIncome(db, copied.id, { ...copied, amount: 0 }, 4_000);
 
-    expect(readPeriodRecords(db, '2026-10-29')?.income).toEqual([{ amount: 700_000, repeat: null }]);
+    expect(readPeriodRecords(db, '2026-10-29')?.income).toEqual([
+      { amount: 700_000, repeat: null },
+    ]);
     expect(readPeriodRecords(db, '2026-11-25')?.income).toEqual([{ amount: 0, repeat: null }]);
   });
 });
@@ -636,7 +641,11 @@ describe('repeating planned income (BR-INC-07, BR-CALC-11)', () => {
 
   it.each([
     { name: 'sets a repeat', before: null, after: fortnightly },
-    { name: 'changes a repeat’s unit', before: fortnightly, after: { ...fortnightly, unit: 'month' } },
+    {
+      name: 'changes a repeat’s unit',
+      before: fortnightly,
+      after: { ...fortnightly, unit: 'month' },
+    },
     { name: 'clears a repeat', before: fortnightly, after: null },
   ] as const)('$name, and reads it back with its note', async ({ before, after }) => {
     const { db, period, salary } = await setUpSalary(before);
@@ -644,9 +653,18 @@ describe('repeating planned income (BR-INC-07, BR-CALC-11)', () => {
     updateIncome(db, salary.id, { ...salary, repeat: after }, 2_000);
 
     expect(readPeriodItems(db, period.id)!.incomes).toEqual([
-      { id: salary.id, name: 'Salary', amount: 100_000, note: 'After tax', repeat: after, icon: null },
+      {
+        id: salary.id,
+        name: 'Salary',
+        amount: 100_000,
+        note: 'After tax',
+        repeat: after,
+        icon: null,
+      },
     ]);
-    expect(readPeriodRecords(db, '2026-10-29')?.income).toEqual([{ amount: 100_000, repeat: after }]);
+    expect(readPeriodRecords(db, '2026-10-29')?.income).toEqual([
+      { amount: 100_000, repeat: after },
+    ]);
     expect(db.select().from(incomes).get()).toMatchObject({ localRev: 2, pending: true });
   });
 
@@ -871,70 +889,73 @@ describe.each([
     remove: deleteFixedExpense,
     restore: restoreFixedExpense,
   },
-] as const)('$kind icons (BR-INC-01, BR-INC-02)', ({ list, add, update, read, remove, restore }) => {
-  /** Sets up one item without an icon, as setup saves it, and returns it as the editor reads it. */
-  const setUpItem = async () => {
-    const db = await saveFinishedSetup({
-      [list]: [{ name: 'House Rent', amount: 120_000, note: null, repeat: null }],
+] as const)(
+  '$kind icons (BR-INC-01, BR-INC-02)',
+  ({ list, add, update, read, remove, restore }) => {
+    /** Sets up one item without an icon, as setup saves it, and returns it as the editor reads it. */
+    const setUpItem = async () => {
+      const db = await saveFinishedSetup({
+        [list]: [{ name: 'House Rent', amount: 120_000, note: null, repeat: null }],
+      });
+      const period = readPeriodOn(db, '2026-10-29')!;
+      return { db, period, item: readPeriodItems(db, period.id)![list][0] };
+    };
+
+    /** Reads the icons of the period's items, in order. */
+    const icons = (db: Database, periodId: string) =>
+      readPeriodItems(db, periodId)![list].map((item) => item.icon);
+
+    it.each([
+      { name: 'starts without one from setup', icon: undefined, expected: null },
+      { name: 'sets one', icon: '🏠', expected: '🏠' },
+      { name: 'sets a joined emoji', icon: '👨‍👩‍👧', expected: '👨‍👩‍👧' },
+      { name: 'clears one back to none', icon: null, expected: null },
+    ])('$name, and reads it back', async ({ icon, expected }) => {
+      const { db, period, item } = await setUpItem();
+      expect(item.icon).toBeNull();
+      if (icon !== undefined) {
+        update(db, item.id, { ...item, icon: '📺' }, 2_000);
+        update(db, item.id, { ...item, icon }, 3_000);
+      }
+
+      expect(icons(db, period.id)).toEqual([expected]);
+      expect(read(db, item.id)?.icon).toBe(expected);
     });
-    const period = readPeriodOn(db, '2026-10-29')!;
-    return { db, period, item: readPeriodItems(db, period.id)![list][0] };
-  };
 
-  /** Reads the icons of the period's items, in order. */
-  const icons = (db: Database, periodId: string) =>
-    readPeriodItems(db, periodId)![list].map((item) => item.icon);
+    it('saves a new item with its icon', async () => {
+      const { db, period } = await setUpItem();
 
-  it.each([
-    { name: 'starts without one from setup', icon: undefined, expected: null },
-    { name: 'sets one', icon: '🏠', expected: '🏠' },
-    { name: 'sets a joined emoji', icon: '👨‍👩‍👧', expected: '👨‍👩‍👧' },
-    { name: 'clears one back to none', icon: null, expected: null },
-  ])('$name, and reads it back', async ({ icon, expected }) => {
-    const { db, period, item } = await setUpItem();
-    expect(item.icon).toBeNull();
-    if (icon !== undefined) {
-      update(db, item.id, { ...item, icon: '📺' }, 2_000);
-      update(db, item.id, { ...item, icon }, 3_000);
-    }
+      add(
+        db,
+        period.id,
+        { name: 'Netflix', amount: 1_490, note: null, repeat: null, icon: '📺' },
+        newId(),
+        2_000,
+      );
 
-    expect(icons(db, period.id)).toEqual([expected]);
-    expect(read(db, item.id)?.icon).toBe(expected);
-  });
+      expect(icons(db, period.id)).toEqual([null, '📺']);
+    });
 
-  it('saves a new item with its icon', async () => {
-    const { db, period } = await setUpItem();
+    it('keeps the icon when a deletion is undone', async () => {
+      const { db, period, item } = await setUpItem();
+      update(db, item.id, { ...item, icon: '🏠' }, 2_000);
 
-    add(
-      db,
-      period.id,
-      { name: 'Netflix', amount: 1_490, note: null, repeat: null, icon: '📺' },
-      newId(),
-      2_000,
-    );
+      const deleted = remove(db, item.id, 3_000)!;
+      restore(db, deleted, newId(), 4_000);
 
-    expect(icons(db, period.id)).toEqual([null, '📺']);
-  });
+      expect(icons(db, period.id)).toEqual(['🏠']);
+    });
 
-  it('keeps the icon when a deletion is undone', async () => {
-    const { db, period, item } = await setUpItem();
-    update(db, item.id, { ...item, icon: '🏠' }, 2_000);
+    it('copies the icon into the next period (BR-PER-03)', async () => {
+      const { db, item } = await setUpItem();
+      update(db, item.id, { ...item, icon: '🏠' }, 2_000);
 
-    const deleted = remove(db, item.id, 3_000)!;
-    restore(db, deleted, newId(), 4_000);
+      ensureCurrentPeriod(db, '2026-11-25', 3_000);
 
-    expect(icons(db, period.id)).toEqual(['🏠']);
-  });
-
-  it('copies the icon into the next period (BR-PER-03)', async () => {
-    const { db, item } = await setUpItem();
-    update(db, item.id, { ...item, icon: '🏠' }, 2_000);
-
-    ensureCurrentPeriod(db, '2026-11-25', 3_000);
-
-    expect(icons(db, readPeriodOn(db, '2026-11-25')!.id)).toEqual(['🏠']);
-  });
-});
+      expect(icons(db, readPeriodOn(db, '2026-11-25')!.id)).toEqual(['🏠']);
+    });
+  },
+);
 
 describe('saveSavingTarget (BR-TGT-01, BR-TGT-02)', () => {
   it.each([
@@ -1235,6 +1256,21 @@ describe('managing categories (BR-CAT-02, BR-CAT-03)', () => {
       },
       expected: { active: ['Eat Out', 'Coffee*', 'Konbini*'], archived: [] },
     },
+    {
+      name: 'renames categories, writing only those whose name changes (BR-CAT-06)',
+      change: (db: Database) => {
+        const [eatOut, konbini] = readCategories(db);
+        renameCategories(
+          db,
+          [
+            { id: eatOut.id, name: '外食' },
+            { id: konbini.id, name: 'Konbini' },
+          ],
+          2_000,
+        );
+      },
+      expected: { active: ['外食*', 'Konbini'], archived: [] },
+    },
   ])('$name', async ({ change, expected }) => {
     const db = await saveFinishedSetup();
     synced(db);
@@ -1257,5 +1293,20 @@ describe('managing categories (BR-CAT-02, BR-CAT-03)', () => {
     db.update(categories).set({ deletedAt: 3_000 }).where(eq(categories.id, eatOut.id)).run();
     expect(readManagedCategory(db, eatOut.id)).toBeNull();
     expect(readManagedCategories(db).archived).toEqual([]);
+  });
+  it('marks a renamed category for sync again, clearing an earlier rejection (BR-CAT-06)', async () => {
+    const db = await saveFinishedSetup();
+    const [eatOut] = readCategories(db);
+    db.update(categories).set({ pending: false, syncError: 'invalid_row' }).run();
+
+    renameCategories(db, [{ id: eatOut.id, name: '外食' }], 2_000);
+
+    expect(db.select().from(categories).where(eq(categories.id, eatOut.id)).get()).toMatchObject({
+      name: '外食',
+      updatedAt: 2_000,
+      pending: true,
+      syncError: null,
+      localRev: 2,
+    });
   });
 });

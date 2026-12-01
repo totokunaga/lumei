@@ -11,7 +11,7 @@ import { localToday } from '@/domain/date';
 import { formatMoney, type Minor } from '@/domain/money';
 import { formatPeriodLabel, periodContaining } from '@/domain/period';
 import { periodTotal } from '@/domain/repeat';
-import { currentLanguage } from '@/i18n';
+import { useLanguage } from '@/i18n';
 import { useDraftBudget } from '@/setup/budget';
 import { useSetupDraft } from '@/setup/draft';
 import { finishSetup } from '@/setup/finish';
@@ -28,6 +28,7 @@ import { ErrorText } from '@/components/error-text';
  */
 export default function ConfirmStep() {
   const { t, i18n } = useTranslation();
+  const language = useLanguage();
   const router = useRouter();
   const draft = useSetupDraft();
   const budget = useDraftBudget();
@@ -47,7 +48,7 @@ export default function ConfirmStep() {
   const rows: { label: string; value: string; amount?: Minor; step: SetupPath }[] = [
     {
       label: t('setup.confirm.region'),
-      value: draft.set?.name[currentLanguage()] ?? '',
+      value: draft.set?.name[language] ?? '',
       step: '/setup',
     },
     {

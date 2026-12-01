@@ -20,6 +20,7 @@ import {
   setBigPurchaseSpread,
 } from '@/db/records';
 import type { BigPurchaseSpread } from '@/domain/calculations';
+import { renameDefaultCategories } from '@/lib/default-category-names';
 import { TAB_BAR_CLEARANCE } from '@/lib/layout';
 import { useSyncStatus } from '@/sync/scheduler';
 
@@ -50,7 +51,8 @@ function Section({
 /**
  * Renders the Settings tab: the period start day (BR-PER-05), how big
  * purchases are spread on the charts (BR-SET-05), the app language
- * (BR-SET-01), the categories (BR-CAT-02, BR-CAT-03), and the account:
+ * (BR-SET-01), which also renames the untouched default categories into it
+ * (BR-CAT-06), the categories (BR-CAT-02, BR-CAT-03), and the account:
  * whether every change has synced (BR-OFF-04), signing out (BR-ACC-04), and
  * deleting the account (BR-ACC-05). Signing out first tries to sync the unsynced
  * changes, and asks for confirmation if some still haven't, since they would
@@ -136,7 +138,7 @@ export default function SettingsScreen() {
       </Section>
 
       <Section title={t('settings.app')}>
-        <LanguagePicker />
+        <LanguagePicker onChange={(language) => void renameDefaultCategories(language)} />
       </Section>
 
       <Section title={t('account.title')}>

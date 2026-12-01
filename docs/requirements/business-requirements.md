@@ -126,7 +126,7 @@ Requirement IDs are stable. Refer to them from designs, tickets, and tests, and 
 | BR-INC-04 | Must | An amount of 0 is allowed. It keeps an item visible for a month in which it isn't charged (e.g. "House Rent", ¥0). |
 | BR-INC-05 | Should | A user can reorder income and fixed expense items. |
 | BR-INC-06 | Must | A user can record, edit, and delete **extra income**: an amount greater than 0 (BR-EXP-08), an optional description, and a date and time, which default to now and follow the same limits as an expense's (BR-EXP-02). It belongs to the period containing its date, and adds to that period's spending budget from that date on (BR-CALC-02). It doesn't repeat: the next period doesn't copy it. |
-| BR-INC-07 | Should | A fixed expense or a planned income item (BR-INC-01) can **repeat** every N days, weeks, or months (N from 1 to 99) from its first charge date, e.g. ¥500 every week from Nov 3, or ¥1,200 every 2 months from Oct 15. Without a repeat it is charged once in each period, as before. A period counts each charge that falls in it (BR-CALC-11), so a weekly ¥500 is ¥2,000 in a period with 4 of its charges and ¥2,500 in one with 5, and a charge every 2 months is ¥0 in a period it skips. The editor shows, under a repeating item, how many times it is charged in the period and what that comes to, e.g. "4 times this period: ¥2,000". The home screen and the period's summary show each fixed expense at its amount for the period. A new period copies the repeat with the item (BR-PER-03). The amount is the amount of one charge. |
+| BR-INC-07 | Should | A fixed expense or a planned income item (BR-INC-01) can **repeat** every N days, weeks, or months (N from 1 to 99) from its first charge date, e.g. ¥500 every week from Nov 3, or ¥1,200 every 2 months from Oct 15. Its repeat is chosen from None, Daily, Weekly, and Monthly; with None it doesn't repeat and is charged once in each period, as before. A period counts each charge that falls in it (BR-CALC-11), so a weekly ¥500 is ¥2,000 in a period with 4 of its charges and ¥2,500 in one with 5, and a charge every 2 months is ¥0 in a period it skips. The editor shows, under a repeating item, how many times it is charged in the period and what that comes to, e.g. "4 times this period: ¥2,000". The home screen and the period's summary show each fixed expense at its amount for the period. A new period copies the repeat with the item (BR-PER-03). The amount is the amount of one charge. |
 
 ### Expenses
 
@@ -154,12 +154,12 @@ Requirement IDs are stable. Refer to them from designs, tickets, and tests, and 
 | BR-CAT-03 | Must | A user can archive a category. An archived category isn't offered for new expenses, but past expenses keep it and still appear under it in history and trends. A user can unarchive a category, which then goes last in the user's order. Archived categories are listed by name, under the active ones. The last active category can't be archived, so an expense can always be recorded. |
 | BR-CAT-04 | Must | Category names are unique per user, among active and archived categories alike. Names are compared without case or the spaces around them, so "coffee" clashes with "Coffee", and the app won't save a clashing name. If two devices create categories with the same name while offline, the one that syncs later gets a number added to its name, e.g. "Coffee (2)". The number counts on from one already in the name: a clashing "Coffee (2)" becomes "Coffee (3)". The user can rename it. |
 | BR-CAT-05 | Should | A category can be deleted only if no expense uses it. Otherwise, the app offers to archive it instead. If another device recorded an expense in the category before the deletion synced, the category is archived instead of deleted (BR-CAT-03), so the expense keeps it. |
-| BR-CAT-06 | Must | The default categories are named in the app language chosen at setup. Changing the language later doesn't rename categories. |
+| BR-CAT-06 | Must | The default categories are named in the app language chosen at setup. Changing the language later (BR-SET-01) renames the default categories the user hasn't renamed into the new language, e.g. "Eat Out" becomes "外食" in Japanese, archived ones included. A category the user renamed or added keeps its name, and so does a default whose new name another category already has (BR-CAT-02). |
 | BR-CAT-07 | Must | Default category sets are defined in seed data, not in the app's code. The seed data gives each category its emoji and its name in every supported language. Adding a region or editing a set needs no app update. A change applies only to accounts set up after it. Existing users' categories never change. |
 
 ### Default category sets
 
-Initial seed data for the launch regions: Japan, the EU, and the United States. The Global set is for users in any other region. A region's set is complete on its own: it isn't added on top of the Global set. Names are shown in English; the seed data also has Japanese and French names, as in `backend/migration/20261104214647_seed_category_sets.up.sql` (e.g. 🍔 Eat Out is 外食 and Restaurant, and the "Other" region is その他 and Autre).
+Initial seed data for the launch regions: Japan, the EU, and the United States. The Global set is for users in any other region. A region's set is complete on its own: it isn't added on top of the Global set. The table shows each category in English; every name in English, Japanese, and French is in the tables after it, which the seed data (`backend/migration/20261104214647_seed_category_sets.up.sql`) matches. Setup names a new account's categories in the app language (BR-CAT-06).
 
 | Region | Categories, in display order |
 |--------|------------------------------|
@@ -167,6 +167,35 @@ Initial seed data for the launch regions: Japan, the EU, and the United States. 
 | Japan | 🍔 Eat Out, 🏪 Konbini, 🚇 Suica, 🛒 Grocery, 🤩 Friends, 🏔️ Leisure, 💊 Medical, 🧴 Beauty, 👘 Fashion (the spreadsheet's categories) |
 | EU | 🍔 Eat Out, 🥖 Bakery, 🛒 Grocery, 🚌 Transport, 🤩 Friends, 🏔️ Leisure, 💊 Pharmacy, 🧴 Beauty, 👕 Fashion |
 | United States | 🍔 Eat Out, ☕ Coffee, 🛒 Grocery, ⛽ Gas, 🚌 Transit, 🤩 Friends, 🏔️ Leisure, 💊 Medical, 🧴 Beauty, 👕 Fashion |
+
+**Region names**, as setup's region choice shows them (BR-SET-06):
+
+| Region | English | Japanese | French |
+|--------|---------|----------|--------|
+| `jp` | Japan | 日本 | Japon |
+| `eu` | European Union | 欧州連合（EU） | Union européenne |
+| `us` | United States | アメリカ合衆国 | États-Unis |
+| `global` | Other | その他 | Autre |
+
+**Category names**, the same in every region that has the category:
+
+| Key | English | Japanese | French |
+|-----|---------|----------|--------|
+| `eat_out` | Eat Out | 外食 | Restaurant |
+| `grocery` | Grocery | 食料品 | Courses |
+| `transport` | Transport | 交通 | Transports |
+| `friends` | Friends | 交際 | Amis |
+| `leisure` | Leisure | レジャー | Loisirs |
+| `medical` | Medical | 医療 | Santé |
+| `beauty` | Beauty | 美容 | Beauté |
+| `fashion` | Fashion | ファッション | Mode |
+| `konbini` | Konbini | コンビニ | Konbini |
+| `suica` | Suica | Suica | Suica |
+| `bakery` | Bakery | パン屋 | Boulangerie |
+| `pharmacy` | Pharmacy | 薬局 | Pharmacie |
+| `coffee` | Coffee | コーヒー | Café |
+| `gas` | Gas | ガソリン | Essence |
+| `transit` | Transit | 公共交通 | Transports en commun |
 
 ### Settings
 
@@ -324,6 +353,8 @@ Items not yet decided. When one is decided, update this document and remove its 
 | Repeating fixed expenses and planned income (BR-INC-07) | A repeat's first charge date defaults to the period's first day, or today when the period is the current one. N is limited to 1–99. An older app version that saves a repeating fixed expense, without knowing repeats, removes its repeat, since rows are sent whole. |
 
 | Planned income's icon (BR-INC-01) | Its default is 💰, the same as a fixed expense's, and the home screen's planned card doesn't show it, as it doesn't for fixed expenses. |
+
+| Renaming default categories on a language change (BR-CAT-06) | The names in each language come from the API's category sets, so the rename happens only when the device is online as the language changes; offline, the names stay, and they aren't renamed later. |
 
 Add new rows as `| Item | Assumption |`.
 

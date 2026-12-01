@@ -7,7 +7,11 @@ module.exports = function (api) {
     env: {
       // Jest can't run `import()` without experimental VM modules, so tests
       // turn it into `require`. Metro bundles `import()` itself.
-      test: { plugins: ['@babel/plugin-transform-dynamic-import'] },
+      // The app builds with React Compiler (`experiments.reactCompiler` in
+      // app.json), which babel-preset-expo turns on only for Metro. Tests turn it
+      // on too, so a component the compiler would cache wrongly fails here, not
+      // only on a device.
+      test: { plugins: ['@babel/plugin-transform-dynamic-import', 'babel-plugin-react-compiler'] },
     },
   };
 };

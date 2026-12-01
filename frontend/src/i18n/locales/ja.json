@@ -64,8 +64,8 @@
     "spentWeek": "今週の支出",
     "weekAllowance": "1週間の予算",
     "spentOfWeekAllowance": "今週の支出 / 1週間の予算",
-    "spendingBudget": "使える予算",
-    "spentOfBudget": "これまでの支出 / 使える予算",
+    "spendingBudget": "予算",
+    "spentOfBudget": "これまでの支出 / 予算",
     "use": {
       "low": "順調です",
       "high": "上限に近づいています",
@@ -201,7 +201,7 @@
       "unnamed": "名前のない項目",
       "repeat": {
         "label": "繰り返し",
-        "once": "期間ごとに1回",
+        "noRepeat": "なし",
         "day": "毎日",
         "week": "毎週",
         "month": "毎月",

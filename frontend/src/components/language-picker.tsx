@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 
-import { changeLanguage, currentLanguage, type Language } from '@/i18n';
+import { changeLanguage, type Language, useLanguage } from '@/i18n';
 
 import type { MenuOption } from './menu-picker.types';
 import { SelectRow } from './select-row';
@@ -15,17 +15,21 @@ const LANGUAGES: MenuOption<Language>[] = [
 /**
  * Renders the app language as a dropdown row, starting on the device's
  * language; choosing one switches the app to it and remembers it on the
- * device (BR-SET-01).
+ * device (BR-SET-01), then calls `onChange`, which the switch doesn't wait for.
  */
-export function LanguagePicker() {
+export function LanguagePicker({ onChange }: { onChange?: (language: Language) => void }) {
   const { t } = useTranslation();
+  const language = useLanguage();
 
   return (
     <SelectRow
       label={t('setup.region.language')}
       options={LANGUAGES}
-      value={currentLanguage()}
-      onChange={(language) => void changeLanguage(language)}
+      value={language}
+      onChange={(language) => {
+        void changeLanguage(language);
+        onChange?.(language);
+      }}
     />
   );
 }

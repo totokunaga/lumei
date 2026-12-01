@@ -64,8 +64,8 @@
     "spentWeek": "Spent this week",
     "weekAllowance": "Weekly allowance",
     "spentOfWeekAllowance": "Spent this week / Weekly allowance",
-    "spendingBudget": "Spending budget",
-    "spentOfBudget": "Spent so far / Spending budget",
+    "spendingBudget": "Budget",
+    "spentOfBudget": "Spent so far / Budget",
     "use": {
       "low": "on track",
       "high": "getting close to the limit",
@@ -201,7 +201,7 @@
       "unnamed": "Unnamed item",
       "repeat": {
         "label": "Repeats",
-        "once": "Once a period",
+        "noRepeat": "None",
         "day": "Daily",
         "week": "Weekly",
         "month": "Monthly",

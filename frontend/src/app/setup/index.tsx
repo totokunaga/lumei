@@ -10,7 +10,7 @@ import { RegionMap } from '@/components/region-map';
 import { SelectRow } from '@/components/select-row';
 import { SetupStep } from '@/components/setup-step';
 import { detectRegion } from '@/domain/setup';
-import { currentLanguage } from '@/i18n';
+import { useLanguage } from '@/i18n';
 import { useSetupDraft } from '@/setup/draft';
 import { useSetupFlow } from '@/setup/navigation';
 import { ErrorText } from '@/components/error-text';
@@ -35,7 +35,7 @@ export default function RegionStep() {
 
   const region = picked ?? (sets ? detectRegion(sets, getLocales()[0]?.regionCode) : null);
   const selected = sets?.find((set) => set.region === region) ?? null;
-  const language = currentLanguage();
+  const language = useLanguage();
 
   return (
     <SetupStep

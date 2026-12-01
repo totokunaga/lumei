@@ -64,8 +64,8 @@
     "spentWeek": "Dépensé cette semaine",
     "weekAllowance": "Budget de la semaine",
     "spentOfWeekAllowance": "Dépensé cette semaine / Budget de la semaine",
-    "spendingBudget": "Budget de dépenses",
-    "spentOfBudget": "Dépensé jusqu'ici / Budget de dépenses",
+    "spendingBudget": "Budget",
+    "spentOfBudget": "Dépensé jusqu'ici / Budget",
     "use": {
       "low": "dans les clous",
       "high": "proche de la limite",
@@ -201,7 +201,7 @@
       "unnamed": "Élément sans nom",
       "repeat": {
         "label": "Répétition",
-        "once": "Une fois par période",
+        "noRepeat": "Aucune",
         "day": "Tous les jours",
         "week": "Toutes les semaines",
         "month": "Tous les mois",

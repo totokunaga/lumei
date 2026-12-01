@@ -1,8 +1,9 @@
 // Reads and writes the account's records. Every write marks its rows pending,
 // so the sync engine uploads them (BR-OFF-03, BR-OFF-04).
-import { and, asc, count, desc, eq, gte, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 
 import type { BigPurchaseSpread, PeriodRecords } from '@/domain/calculations';
+import type { CategoryRename } from '@/domain/category';
 import { addDays, type IsoDate } from '@/domain/date';
 import { expenseDate } from '@/domain/expense';
 import type { Minor } from '@/domain/money';
@@ -1450,6 +1451,33 @@ export const reorderCategories = (db: Database, ids: readonly string[], now: num
           .run();
       }
     });
+  });
+  notifyChange();
+};
+
+/**
+ * Renames categories in one transaction, e.g. the default ones after the app
+ * language changes (BR-CAT-06). Only categories whose name changes are
+ * written, so only they sync; deleted ones are left alone. The caller checks
+ * that the names are free (BR-CAT-04).
+ * @param now When the language changed, in milliseconds since the epoch.
+ * @throws If a write fails; nothing is renamed then.
+ */
+export const renameCategories = (
+  db: Database,
+  renames: readonly CategoryRename[],
+  now: number,
+): void => {
+  if (renames.length === 0) {
+    return;
+  }
+  db.transaction((tx) => {
+    for (const { id, name } of renames) {
+      tx.update(categories)
+        .set({ name, ...changed(categories, now) })
+        .where(and(eq(categories.id, id), ne(categories.name, name), isNull(categories.deletedAt)))
+        .run();
+    }
   });
   notifyChange();
 };

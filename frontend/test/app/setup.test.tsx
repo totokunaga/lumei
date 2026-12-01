@@ -259,6 +259,24 @@ describe('Setup (BR-ACC-06)', () => {
     expect(screen.queryByLabelText('🏪 Konbini')).toBeNull();
   });
 
+  it('names the regions and categories in the language chosen on the region step (BR-CAT-06, BR-SET-01)', async () => {
+    await openSetup();
+    expect(screen.getByLabelText('🍔 Eat Out')).toBeOnTheScreen();
+
+    await press('日本語');
+
+    expect(await screen.findByLabelText('🍔 外食')).toBeOnTheScreen();
+    expect(screen.getByLabelText('🏪 コンビニ')).toBeOnTheScreen();
+    expect(screen.getByRole('radio', { name: '日本' })).toBeOnTheScreen();
+    expect(screen.queryByLabelText('🍔 Eat Out')).toBeNull();
+
+    // And again to a third language, on the same screen.
+    await press('Français');
+
+    expect(await screen.findByLabelText('🍔 Restaurant')).toBeOnTheScreen();
+    expect(screen.getByRole('radio', { name: 'Japon' })).toBeOnTheScreen();
+  });
+
   it('can’t continue past the region and currency steps without them (BR-ACC-06)', async () => {
     await openSetup();
 

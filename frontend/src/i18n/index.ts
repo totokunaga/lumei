@@ -2,7 +2,7 @@
 import { getLocales } from 'expo-localization';
 import Storage from 'expo-sqlite/kv-store';
 import { createInstance } from 'i18next';
-import { initReactI18next } from 'react-i18next';
+import { initReactI18next, useTranslation } from 'react-i18next';
 
 import en from './locales/en.json';
 import fr from './locales/fr.json';
@@ -59,6 +59,18 @@ export const changeLanguage = async (language: Language): Promise<void> => {
  * @returns `'en'`, `'ja'`, or `'fr'`.
  */
 export const currentLanguage = (): Language => (isLanguage(i18n.language) ? i18n.language : 'en');
+
+/**
+ * Reads the language the app is showing, and renders again when it changes
+ * (BR-SET-01). Use it in components instead of `currentLanguage()`: React
+ * Compiler caches a plain call with no inputs, so a component would keep the
+ * language it first rendered in.
+ * @returns `'en'`, `'ja'`, or `'fr'`.
+ */
+export const useLanguage = (): Language => {
+  const { i18n: instance } = useTranslation();
+  return isLanguage(instance.language) ? instance.language : 'en';
+};
 
 const i18n = createInstance();
 

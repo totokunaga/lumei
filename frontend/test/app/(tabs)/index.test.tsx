@@ -153,7 +153,7 @@ describe('HomeScreen', () => {
     expectShown('Spent this week', '¥3,000');
     expectShown('Weekly allowance', '¥46,772');
     expectShown('Remaining this period (16 days)', '¥144,000');
-    expectShown('Spending budget', '¥150,000');
+    expectShown('Budget', '¥150,000');
     // Its dots switch between them, today first.
     expect(screen.getByRole('tab', { name: 'Show Today' })).toBeSelected();
     // The summary is a sheet the title opens, not part of any card (BR-DSH-03).
