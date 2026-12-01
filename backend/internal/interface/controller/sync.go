@@ -131,7 +131,7 @@ func fromSyncRow(row generated.SyncRow) (application.SyncRow, error) {
 			ID: v.Id, UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt,
 			Record: application.FixedExpenseRecord{
 				PeriodID: v.PeriodId, Name: v.Name, Amount: v.Amount, Note: v.Note, Position: int(v.Position),
-				RepeatEvery: every, RepeatUnit: unit, RepeatFrom: v.RepeatFrom,
+				RepeatEvery: every, RepeatUnit: unit, RepeatFrom: v.RepeatFrom, Icon: v.Icon,
 			},
 		}, nil
 	case generated.SavingTargetRow:
@@ -210,7 +210,7 @@ func toSyncRow(row application.SyncRow) (generated.SyncRow, error) {
 			Id: row.ID, UpdatedAt: row.UpdatedAt, DeletedAt: row.DeletedAt,
 			PeriodId: r.PeriodID, Name: r.Name, Amount: r.Amount, Note: r.Note,
 			Position:    int32(r.Position), //nolint:gosec // a list index
-			RepeatEvery: every, RepeatUnit: unit, RepeatFrom: r.RepeatFrom,
+			RepeatEvery: every, RepeatUnit: unit, RepeatFrom: r.RepeatFrom, Icon: r.Icon,
 		})
 	case application.SavingTargetRecord:
 		err = out.FromSavingTargetRow(generated.SavingTargetRow{

@@ -5,13 +5,6 @@ import { useMemo, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Alert, KeyboardAvoidingView, ScrollView, Text, View } from 'react-native';
-import Animated, {
-  ReduceMotion,
-  useAnimatedStyle,
-  useSharedValue,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { database } from '@/db/client';
@@ -26,10 +19,10 @@ import {
   setCategoryArchived,
   updateCategory,
 } from '@/db/records';
-import { CATEGORY_NAME_MAX, canArchive, isCategoryNameTaken, pickEmoji } from '@/domain/category';
-import { ErrorText } from './error-text';
+import { CATEGORY_NAME_MAX, canArchive, isCategoryNameTaken } from '@/domain/category';
 
-import { EASE_OUT } from './motion';
+import { EmojiField } from './emoji-field';
+import { ErrorText } from './error-text';
 import { PressableScale } from './pressable-scale';
 import { TextField } from './text-field';
 import { offerUndo } from './undo-banner';
@@ -39,9 +32,6 @@ interface Values {
   name: string;
   emoji: string;
 }
-
-const pop = { duration: 120, easing: EASE_OUT, reduceMotion: ReduceMotion.System };
-const settle = { duration: 200, easing: EASE_OUT, reduceMotion: ReduceMotion.System };
 
 /** Props of `CategoryForm`. */
 interface CategoryFormProps {
@@ -82,10 +72,6 @@ export function CategoryForm({ category }: CategoryFormProps) {
   const [name, emoji] = useWatch({ control, name: ['name', 'emoji'] });
   const taken = name.trim() !== '' && isCategoryNameTaken(name, all, category?.id);
   const valid = name.trim() !== '' && emoji !== '' && !taken;
-
-  // The emoji grows a little and settles back when it changes.
-  const scale = useSharedValue(1);
-  const emojiStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
 
   /** Saves the category, with a success haptic, and closes the sheet. */
   const save = (values: Values) => {
@@ -187,38 +173,21 @@ export function CategoryForm({ category }: CategoryFormProps) {
         contentContainerClassName="gap-6 px-6 pb-6 pt-2"
       >
         <View className="items-center gap-2">
-          <Animated.View
-            style={emojiStyle}
-            className="h-24 w-24 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-900"
-          >
-            <Controller
-              control={control}
-              name="emoji"
-              render={({ field }) => (
-                <TextField
-                  accessibilityLabel={t('categories.emoji')}
-                  accessibilityHint={t('categories.emojiHint')}
-                  value={field.value}
-                  // Typing another emoji replaces it; other characters are ignored.
-                  onChangeText={(text) => {
-                    const next = text === '' ? '' : (pickEmoji(text) ?? field.value);
-                    if (next !== '' && next !== field.value) {
-                      scale.set(withSequence(withTiming(1.2, pop), withTiming(1, settle)));
-                    }
-                    field.onChange(next);
-                  }}
-                  placeholder="🙂"
-                  placeholderTextColor="#9CA3AF"
-                  fontSize={44}
-                  textAlign="center"
-                  autoCorrect={false}
-                  autoFocus={!category}
-                  caretHidden
-                  style={{ width: 96, height: 96 }}
-                />
-              )}
-            />
-          </Animated.View>
+          <Controller
+            control={control}
+            name="emoji"
+            render={({ field }) => (
+              <EmojiField
+                value={field.value}
+                onChange={field.onChange}
+                size={96}
+                placeholder="🙂"
+                accessibilityLabel={t('categories.emoji')}
+                accessibilityHint={t('categories.emojiHint')}
+                autoFocus={!category}
+              />
+            )}
+          />
           <Text className="text-sm text-gray-500 dark:text-gray-400">
             {t('categories.emojiHint')}
           </Text>

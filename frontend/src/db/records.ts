@@ -341,6 +341,7 @@ const readLatestPeriod = (db: Database): PeriodRows | null => {
         repeatEvery: fixedExpenses.repeatEvery,
         repeatUnit: fixedExpenses.repeatUnit,
         repeatFrom: fixedExpenses.repeatFrom,
+        icon: fixedExpenses.icon,
       })
       .from(fixedExpenses)
       .where(items(fixedExpenses))
@@ -512,21 +513,46 @@ export const changeStartDay = (
   notifyChange();
 };
 
+/** A fixed expense as the user edits it in its sheet (BR-INC-02, BR-INC-04, BR-INC-07). */
+export interface FixedExpenseFields {
+  name: string;
+  /** One charge, in minor units; 0 keeps it for a period it isn't charged in (BR-INC-04). */
+  amount: Minor;
+  note: string | null;
+  /** Null for once in each period. */
+  repeat: Repeat | null;
+  /** One emoji, or null for the default 💰 (`fixedExpenseIcon`). */
+  icon: string | null;
+}
+
+/** A fixed expense as its sheet reads it. */
+export interface StoredFixedExpense extends FixedExpenseFields {
+  id: string;
+  periodId: string;
+  /** Its place in the period's list, from 0 at the top (BR-INC-05). */
+  position: number;
+}
+
 /** The items of a period the user edits (BR-INC-01, BR-INC-02, BR-TGT-01). */
 export interface PeriodItems {
   period: Period & { id: string };
   incomes: { id: string; name: string; amount: Minor }[];
   /** Each with its repeat (BR-INC-07), null for one charged once in each period. */
-  fixedExpenses: {
-    id: string;
-    name: string;
-    amount: Minor;
-    note: string | null;
-    repeat: Repeat | null;
-  }[];
+  fixedExpenses: (FixedExpenseFields & { id: string })[];
   /** 0 when the period has no saving target. */
   savingTarget: Minor;
 }
+
+/**
+ * Reads a period's dates.
+ * @returns Its ID and dates, or null if there is no such period.
+ */
+export const readPeriod = (db: Database, periodId: string): (Period & { id: string }) | null =>
+  db
+    .select({ id: periods.id, start: periods.startDate, end: periods.endDate })
+    .from(periods)
+    .where(and(eq(periods.id, periodId), isNull(periods.deletedAt)))
+    .get() ?? null;
 
 /**
  * Reads a period with its income, fixed expenses, and saving target, each
@@ -534,11 +560,7 @@ export interface PeriodItems {
  * @returns The items, or null if there is no such period.
  */
 export const readPeriodItems = (db: Database, periodId: string): PeriodItems | null => {
-  const period = db
-    .select({ id: periods.id, start: periods.startDate, end: periods.endDate })
-    .from(periods)
-    .where(and(eq(periods.id, periodId), isNull(periods.deletedAt)))
-    .get();
+  const period = readPeriod(db, periodId);
   if (!period) {
     return null;
   }
@@ -558,6 +580,7 @@ export const readPeriodItems = (db: Database, periodId: string): PeriodItems | n
         name: fixedExpenses.name,
         amount: fixedExpenses.amount,
         note: fixedExpenses.note,
+        icon: fixedExpenses.icon,
         repeatEvery: fixedExpenses.repeatEvery,
         repeatUnit: fixedExpenses.repeatUnit,
         repeatFrom: fixedExpenses.repeatFrom,
@@ -579,73 +602,63 @@ export const readPeriodItems = (db: Database, periodId: string): PeriodItems | n
   };
 };
 
-/** An income or fixed expense item as the user saves it: `id` is unset for a new one. */
-export interface EditedItem {
+/** An income item as the user saves it: `id` is unset for a new one. */
+export interface EditedIncome {
   id?: string;
   name: string;
   amount: Minor;
-  /** A fixed expense's note (BR-INC-02); incomes have none. */
-  note: string | null;
-  /** A fixed expense's repeat (BR-INC-07): null or unset for once in each period. Incomes have none. */
-  repeat?: Repeat | null;
 }
 
 /**
- * Saves a period's list of income or fixed expense items as the user left
- * it, in that order (BR-INC-01 to BR-INC-04), fixed expenses with their
- * notes and repeats (BR-INC-07). Only that period changes: other
+ * Saves a period's list of income items as the user left it, in that order
+ * (BR-INC-01, BR-INC-03 to BR-INC-05). Only that period changes: other
  * periods keep their own items, and the next period copies these when it is
  * created (BR-INC-03). An item that didn't change isn't written, a removed
  * one is deleted, and a new one gets a new ID, so sync sends only what
  * changed.
+ * @param now When the user saved them, in milliseconds since the epoch.
+ * @throws If a write fails; nothing is saved then.
  */
-const saveItems = (
+export const saveIncomes = (
   db: Database,
-  table: typeof incomes | typeof fixedExpenses,
   periodId: string,
-  items: EditedItem[],
+  items: EditedIncome[],
   now: number,
 ): void => {
-  const fixed = table === fixedExpenses;
   const existing = new Map(
     db
       .select()
-      .from(table)
-      .where(and(eq(table.periodId, periodId), isNull(table.deletedAt)))
+      .from(incomes)
+      .where(and(eq(incomes.periodId, periodId), isNull(incomes.deletedAt)))
       .all()
       .map((row) => [row.id, row]),
   );
   db.transaction((tx) => {
     items.forEach((item, position) => {
-      const values = {
-        name: item.name,
-        amount: item.amount,
-        position,
-        // Only fixed expenses have a note and a repeat (BR-INC-02, BR-INC-07).
-        ...(fixed ? { note: item.note, ...repeatColumns(item.repeat ?? null) } : {}),
-      };
+      const values = { name: item.name, amount: item.amount, position };
       const stored = item.id ? existing.get(item.id) : undefined;
       if (!stored) {
-        tx.insert(table)
+        tx.insert(incomes)
           .values({ ...values, id: newId(), periodId, ...created(now) })
           .run();
         return;
       }
       existing.delete(stored.id);
-      const same = Object.entries(values).every(
-        ([column, value]) => (stored as Record<string, unknown>)[column] === value,
-      );
-      if (!same) {
-        tx.update(table)
-          .set({ ...values, ...changed(table, now) })
-          .where(eq(table.id, stored.id))
+      if (
+        stored.name !== values.name ||
+        stored.amount !== values.amount ||
+        stored.position !== position
+      ) {
+        tx.update(incomes)
+          .set({ ...values, ...changed(incomes, now) })
+          .where(eq(incomes.id, stored.id))
           .run();
       }
     });
     for (const removed of existing.values()) {
-      tx.update(table)
-        .set({ deletedAt: now, ...changed(table, now) })
-        .where(eq(table.id, removed.id))
+      tx.update(incomes)
+        .set({ deletedAt: now, ...changed(incomes, now) })
+        .where(eq(incomes.id, removed.id))
         .run();
     }
   });
@@ -653,25 +666,175 @@ const saveItems = (
 };
 
 /**
- * Saves a period's income items (BR-INC-01, BR-INC-03, BR-INC-04).
- * @param now When the user saved them, in milliseconds since the epoch.
- * @throws If a write fails; nothing is saved then.
+ * Reads a fixed expense to edit, with its repeat (BR-INC-07).
+ * @returns It, or null if there is none with the ID, or it was deleted.
  */
-export const saveIncomes = (db: Database, periodId: string, items: EditedItem[], now: number) =>
-  saveItems(db, incomes, periodId, items, now);
+export const readFixedExpense = (db: Database, id: string): StoredFixedExpense | null => {
+  const row = db
+    .select()
+    .from(fixedExpenses)
+    .where(and(eq(fixedExpenses.id, id), isNull(fixedExpenses.deletedAt)))
+    .get();
+  return row
+    ? {
+        id: row.id,
+        periodId: row.periodId,
+        position: row.position,
+        name: row.name,
+        amount: row.amount,
+        note: row.note,
+        repeat: parseRepeat(row.repeatEvery, row.repeatUnit, row.repeatFrom),
+        icon: row.icon,
+      }
+    : null;
+};
 
 /**
- * Saves a period's fixed expense items, each with its note and repeat
- * (BR-INC-02 to BR-INC-04, BR-INC-07).
- * @param now When the user saved them, in milliseconds since the epoch.
- * @throws If a write fails; nothing is saved then.
+ * Turns a fixed expense's fields into the columns that store them.
+ * @returns The name, amount, note, icon, and the repeat's three columns.
  */
-export const saveFixedExpenses = (
+const fixedExpenseColumns = (item: FixedExpenseFields) => ({
+  name: item.name,
+  amount: item.amount,
+  note: item.note,
+  icon: item.icon,
+  ...repeatColumns(item.repeat),
+});
+
+/**
+ * Saves a new fixed expense last in its period's list, marked pending for
+ * sync (BR-INC-02). Only that period has it: other periods keep their own
+ * items, and the next period copies it when it is created (BR-INC-03).
+ * @param id The new record's ID, from `newId()`.
+ * @param now When the user saved it, in milliseconds since the epoch.
+ * @throws If the write fails; nothing is saved then.
+ */
+export const addFixedExpense = (
   db: Database,
   periodId: string,
-  items: EditedItem[],
+  item: FixedExpenseFields,
+  id: string,
   now: number,
-) => saveItems(db, fixedExpenses, periodId, items, now);
+): void => {
+  const highest = db
+    .select({ highest: sql<number | null>`max(${fixedExpenses.position})` })
+    .from(fixedExpenses)
+    .where(and(eq(fixedExpenses.periodId, periodId), isNull(fixedExpenses.deletedAt)))
+    .get()?.highest;
+  db.insert(fixedExpenses)
+    .values({
+      id,
+      periodId,
+      position: (highest ?? -1) + 1,
+      ...fixedExpenseColumns(item),
+      ...created(now),
+    })
+    .run();
+  notifyChange();
+};
+
+/**
+ * Saves the user's changes to a fixed expense: its icon, name, amount, note,
+ * and repeat (BR-INC-02, BR-INC-04, BR-INC-07). Only its own period changes.
+ * @param now When the user saved it, in milliseconds since the epoch.
+ * @throws If the write fails; nothing is saved then.
+ */
+export const updateFixedExpense = (
+  db: Database,
+  id: string,
+  item: FixedExpenseFields,
+  now: number,
+): void => {
+  db.update(fixedExpenses)
+    .set({ ...fixedExpenseColumns(item), ...changed(fixedExpenses, now) })
+    .where(and(eq(fixedExpenses.id, id), isNull(fixedExpenses.deletedAt)))
+    .run();
+  notifyChange();
+};
+
+/**
+ * Saves the user's order of a period's fixed expenses (BR-INC-05). Only
+ * the items whose position changes are written, so only they sync.
+ * @param ids Every fixed expense of the period, in the new order.
+ * @param now When the user reordered them, in milliseconds since the epoch.
+ * @throws If a write fails; nothing is saved then.
+ */
+export const reorderFixedExpenses = (
+  db: Database,
+  periodId: string,
+  ids: readonly string[],
+  now: number,
+): void => {
+  const current = new Map(
+    db
+      .select({ id: fixedExpenses.id, position: fixedExpenses.position })
+      .from(fixedExpenses)
+      .where(and(eq(fixedExpenses.periodId, periodId), isNull(fixedExpenses.deletedAt)))
+      .all()
+      .map((row) => [row.id, row.position]),
+  );
+  db.transaction((tx) => {
+    ids.forEach((id, position) => {
+      if (current.has(id) && current.get(id) !== position) {
+        tx.update(fixedExpenses)
+          .set({ position, ...changed(fixedExpenses, now) })
+          .where(eq(fixedExpenses.id, id))
+          .run();
+      }
+    });
+  });
+  notifyChange();
+};
+
+/**
+ * Deletes a fixed expense from its period, keeping a marker for sync
+ * (BR-INC-02, BR-OFF-05).
+ * @param now When the user deleted it, in milliseconds since the epoch.
+ * @returns It as it was, for `restoreFixedExpense`, or null if there is none.
+ * @throws If the write fails; nothing is deleted then.
+ */
+export const deleteFixedExpense = (
+  db: Database,
+  id: string,
+  now: number,
+): StoredFixedExpense | null => {
+  const stored = readFixedExpense(db, id);
+  if (!stored) {
+    return null;
+  }
+  db.update(fixedExpenses)
+    .set({ deletedAt: now, ...changed(fixedExpenses, now) })
+    .where(eq(fixedExpenses.id, id))
+    .run();
+  notifyChange();
+  return stored;
+};
+
+/**
+ * Undoes a fixed expense's deletion: saves it again in its old place, as a
+ * new record, since a deleted row can't come back (BR-OFF-05).
+ * @param deleted The fixed expense `deleteFixedExpense` returned.
+ * @param id The new record's ID, from `newId()`.
+ * @param now When the user undid it, in milliseconds since the epoch.
+ * @throws If the write fails; nothing is saved then.
+ */
+export const restoreFixedExpense = (
+  db: Database,
+  deleted: StoredFixedExpense,
+  id: string,
+  now: number,
+): void => {
+  db.insert(fixedExpenses)
+    .values({
+      id,
+      periodId: deleted.periodId,
+      position: deleted.position,
+      ...fixedExpenseColumns(deleted),
+      ...created(now),
+    })
+    .run();
+  notifyChange();
+};
 
 /**
  * Sets a period's saving target (BR-TGT-01, BR-TGT-02); 0 clears it. The

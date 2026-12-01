@@ -8,16 +8,19 @@ import {
   addCategory,
   addExpense,
   addExtraIncome,
+  addFixedExpense,
   changeStartDay,
   countFailedChanges,
   countPendingChanges,
   deleteExpense,
   deleteExtraIncome,
+  deleteFixedExpense,
   ensureCurrentPeriod,
   readCategories,
   readCategory,
   readExpense,
   readExtraIncome,
+  readFixedExpense,
   readManagedCategories,
   readManagedCategory,
   readNeighbourPeriods,
@@ -28,18 +31,20 @@ import {
   readPeriodOn,
   readPeriodRecords,
   readSettings,
-  saveFixedExpenses,
   saveIncomes,
   saveSavingTarget,
   restoreExpense,
   restoreExtraIncome,
+  restoreFixedExpense,
   reorderCategories,
+  reorderFixedExpenses,
   saveSetup,
   setBigPurchaseSpread,
   setCategoryArchived,
   updateCategory,
   updateExpense,
   updateExtraIncome,
+  updateFixedExpense,
 } from '@/db/records';
 import {
   categories,
@@ -70,7 +75,13 @@ const saveFinishedSetup = async (overrides: Partial<SetupChoices> = {}) => {
   const db = await openUserDatabase('user-1');
   const records = buildSetupRecords(
     { ...choices, ...overrides },
-    { userId: 'user-1', language: 'en', today: '2026-10-29', now: 1_000, ids: { newId, derivedId } },
+    {
+      userId: 'user-1',
+      language: 'en',
+      today: '2026-10-29',
+      now: 1_000,
+      ids: { newId, derivedId },
+    },
   );
   saveSetup(db, records, 1_000);
   return db;
@@ -165,7 +176,12 @@ describe('countPendingChanges (BR-OFF-04)', () => {
 const spend = (db: Database, date: string, amount: number, isBigPurchase = false, id = newId()) => {
   const [year, month, day] = date.split('-').map(Number);
   const spentAt = new Date(year, month - 1, day, 12).getTime();
-  addExpense(db, { amount, categoryId: readCategories(db)[0].id, spentAt, isBigPurchase }, id, 2_000);
+  addExpense(
+    db,
+    { amount, categoryId: readCategories(db)[0].id, spentAt, isBigPurchase },
+    id,
+    2_000,
+  );
   return id;
 };
 
@@ -241,7 +257,12 @@ describe('readFirstPeriodStart (BR-EXP-02)', () => {
   it.each([
     { name: 'null before setup has finished', save: false, rollTo: null, expected: null },
     { name: 'the setup period’s start', save: true, rollTo: null, expected: '2026-10-25' },
-    { name: 'still the first start after a rollover', save: true, rollTo: '2026-12-01', expected: '2026-10-25' },
+    {
+      name: 'still the first start after a rollover',
+      save: true,
+      rollTo: '2026-12-01',
+      expected: '2026-10-25',
+    },
   ])('returns $name', async ({ save, rollTo, expected }) => {
     const db = save ? await saveFinishedSetup() : await openUserDatabase('user-1');
     if (rollTo) {
@@ -279,7 +300,9 @@ describe('ensureCurrentPeriod (BR-PER-03)', () => {
       extraIncome: [],
     });
     const november = derivedId('user-1', 'period', '2026-11-25');
-    expect(db.select().from(savingTargets).where(eq(savingTargets.periodId, november)).get()).toMatchObject({
+    expect(
+      db.select().from(savingTargets).where(eq(savingTargets.periodId, november)).get(),
+    ).toMatchObject({
       id: derivedId(november, 'saving-target'),
       updatedAt: 3_000,
       pending: true,
@@ -292,7 +315,12 @@ describe('ensureCurrentPeriod (BR-PER-03)', () => {
     const november = derivedId('user-1', 'period', '2026-11-25');
     // Another device rolled over first and raised the copied salary; this device pulled that row.
     db.insert(incomes)
-      .values({ ...salary, id: derivedId(november, salary.id), periodId: november, amount: 700_000 })
+      .values({
+        ...salary,
+        id: derivedId(november, salary.id),
+        periodId: november,
+        amount: 700_000,
+      })
       .run();
 
     expect(ensureCurrentPeriod(db, '2026-11-25', 3_000)).toBe(1);
@@ -341,7 +369,12 @@ describe('readPeriodExpenses (BR-DSH-06)', () => {
   it.each([
     { name: 'synced once the API confirmed it', pending: false, syncError: null, sync: 'synced' },
     { name: 'pending until then', pending: true, syncError: null, sync: 'pending' },
-    { name: 'failed when the API rejected it', pending: true, syncError: 'invalid_row', sync: 'failed' },
+    {
+      name: 'failed when the API rejected it',
+      pending: true,
+      syncError: 'invalid_row',
+      sync: 'failed',
+    },
   ])('says the expense is $name (BR-OFF-04)', async ({ pending, syncError, sync }) => {
     const db = await saveFinishedSetup();
     const id = spend(db, '2026-10-28', 500);
@@ -407,7 +440,9 @@ describe('changeStartDay (BR-PER-05)', () => {
   it('fails without a period containing today', async () => {
     const db = await saveFinishedSetup();
 
-    expect(() => changeStartDay(db, 1, 'own', '2027-06-01', 2_000)).toThrow('No period contains today');
+    expect(() => changeStartDay(db, 1, 'own', '2027-06-01', 2_000)).toThrow(
+      'No period contains today',
+    );
   });
 });
 
@@ -426,7 +461,7 @@ describe('setBigPurchaseSpread (BR-SET-05)', () => {
   });
 });
 
-describe('saveIncomes and saveFixedExpenses (BR-INC-01 to BR-INC-04)', () => {
+describe('saveIncomes (BR-INC-01 to BR-INC-04)', () => {
   it('writes only what changed: an edit, a new item, and a removed one', async () => {
     const db = await saveFinishedSetup({
       incomes: [
@@ -442,8 +477,8 @@ describe('saveIncomes and saveFixedExpenses (BR-INC-01 to BR-INC-04)', () => {
       db,
       period.id,
       [
-        { id: salary.id, name: 'Salary', amount: 650_000, note: null },
-        { name: 'Bonus', amount: 0, note: null },
+        { id: salary.id, name: 'Salary', amount: 650_000 },
+        { name: 'Bonus', amount: 0 },
       ],
       2_000,
     );
@@ -456,7 +491,10 @@ describe('saveIncomes and saveFixedExpenses (BR-INC-01 to BR-INC-04)', () => {
       localRev: 2,
       updatedAt: 2_000,
     });
-    expect(rows.find((row) => row.id === side.id)).toMatchObject({ deletedAt: 2_000, pending: true });
+    expect(rows.find((row) => row.id === side.id)).toMatchObject({
+      deletedAt: 2_000,
+      pending: true,
+    });
     // 0 keeps an item for a period it isn't paid in (BR-INC-04).
     expect(readPeriodItems(db, period.id)!.incomes).toEqual([
       { id: salary.id, name: 'Salary', amount: 650_000 },
@@ -467,24 +505,12 @@ describe('saveIncomes and saveFixedExpenses (BR-INC-01 to BR-INC-04)', () => {
   it('leaves an unchanged item alone', async () => {
     const db = await saveFinishedSetup();
     const period = readPeriodOn(db, '2026-10-29')!;
-    const [rent] = readPeriodItems(db, period.id)!.fixedExpenses;
-    db.update(fixedExpenses).set({ pending: false }).run();
+    const [salary] = readPeriodItems(db, period.id)!.incomes;
+    db.update(incomes).set({ pending: false }).run();
 
-    saveFixedExpenses(db, period.id, [{ ...rent }], 2_000);
+    saveIncomes(db, period.id, [{ ...salary }], 2_000);
 
-    expect(db.select().from(fixedExpenses).get()).toMatchObject({ pending: false, localRev: 1 });
-  });
-
-  it('saves a fixed expense’s note', async () => {
-    const db = await saveFinishedSetup();
-    const period = readPeriodOn(db, '2026-10-29')!;
-    const [rent] = readPeriodItems(db, period.id)!.fixedExpenses;
-
-    saveFixedExpenses(db, period.id, [{ ...rent, note: 'Originally ¥130,000' }], 2_000);
-
-    expect(readPeriodItems(db, period.id)!.fixedExpenses).toEqual([
-      { ...rent, note: 'Originally ¥130,000' },
-    ]);
+    expect(db.select().from(incomes).get()).toMatchObject({ pending: false, localRev: 1 });
   });
 
   it('changes only the period edited; the next period copies the edit (BR-INC-03)', async () => {
@@ -492,14 +518,137 @@ describe('saveIncomes and saveFixedExpenses (BR-INC-01 to BR-INC-04)', () => {
     const october = readPeriodOn(db, '2026-10-29')!;
     const [salary] = readPeriodItems(db, october.id)!.incomes;
 
-    saveIncomes(db, october.id, [{ id: salary.id, name: 'Salary', amount: 700_000, note: null }], 2_000);
+    saveIncomes(db, october.id, [{ id: salary.id, name: 'Salary', amount: 700_000 }], 2_000);
     ensureCurrentPeriod(db, '2026-11-25', 3_000);
     const november = readPeriodOn(db, '2026-11-25')!;
     const [copied] = readPeriodItems(db, november.id)!.incomes;
-    saveIncomes(db, november.id, [{ id: copied.id, name: 'Salary', amount: 0, note: null }], 4_000);
+    saveIncomes(db, november.id, [{ id: copied.id, name: 'Salary', amount: 0 }], 4_000);
 
     expect(readPeriodRecords(db, '2026-10-29')?.income).toEqual([700_000]);
     expect(readPeriodRecords(db, '2026-11-25')?.income).toEqual([0]);
+  });
+});
+
+describe('fixed expense items (BR-INC-02 to BR-INC-05)', () => {
+  const water = { name: 'Water', amount: 3_000, note: null, repeat: null, icon: null };
+
+  /** Saves a setup with House Rent and Netflix, synced, and returns its period. */
+  const setUpItems = async () => {
+    const db = await saveFinishedSetup({
+      fixedExpenses: [
+        { name: 'House Rent', amount: 120_000, note: null, repeat: null },
+        { name: 'Netflix', amount: 1_490, note: null, repeat: null },
+      ],
+    });
+    db.update(fixedExpenses).set({ pending: false }).run();
+    return { db, period: readPeriodOn(db, '2026-10-29')! };
+  };
+
+  /** Reads the period's items' names in order, each pending one with a `*`. */
+  const listed = (db: Database, periodId: string) => {
+    const pending = new Set(
+      db
+        .select()
+        .from(fixedExpenses)
+        .all()
+        .filter((row) => row.pending)
+        .map((row) => row.id),
+    );
+    return readPeriodItems(db, periodId)!.fixedExpenses.map(
+      (item) => `${item.name}${pending.has(item.id) ? '*' : ''}`,
+    );
+  };
+
+  it.each([
+    {
+      name: 'adds an item last in the period’s list',
+      change: (db: Database, periodId: string) =>
+        addFixedExpense(db, periodId, water, newId(), 2_000),
+      expected: ['House Rent', 'Netflix', 'Water*'],
+    },
+    {
+      name: 'adds the first item of a period without any',
+      change: (db: Database, periodId: string) => {
+        for (const item of readPeriodItems(db, periodId)!.fixedExpenses) {
+          deleteFixedExpense(db, item.id, 2_000);
+        }
+        addFixedExpense(db, periodId, water, newId(), 3_000);
+      },
+      expected: ['Water*'],
+    },
+    {
+      name: 'edits an item’s name, amount, and note, with 0 allowed (BR-INC-04)',
+      change: (db: Database, periodId: string) => {
+        const [rent] = readPeriodItems(db, periodId)!.fixedExpenses;
+        updateFixedExpense(
+          db,
+          rent.id,
+          { name: 'Rent', amount: 0, note: 'Paid yearly', repeat: null, icon: null },
+          2_000,
+        );
+      },
+      expected: ['Rent*', 'Netflix'],
+    },
+    {
+      name: 'reorders the items, writing only those that moved (BR-INC-05)',
+      change: (db: Database, periodId: string) => {
+        addFixedExpense(db, periodId, water, newId(), 2_000);
+        db.update(fixedExpenses).set({ pending: false }).run();
+        const [rent, netflix, added] = readPeriodItems(db, periodId)!.fixedExpenses;
+        reorderFixedExpenses(db, periodId, [rent.id, added.id, netflix.id], 3_000);
+      },
+      expected: ['House Rent', 'Water*', 'Netflix*'],
+    },
+    {
+      name: 'deletes an item',
+      change: (db: Database, periodId: string) =>
+        deleteFixedExpense(db, readPeriodItems(db, periodId)!.fixedExpenses[0].id, 2_000),
+      expected: ['Netflix'],
+    },
+  ])('$name, pending sync', async ({ change, expected }) => {
+    const { db, period } = await setUpItems();
+
+    change(db, period.id);
+
+    expect(listed(db, period.id)).toEqual(expected);
+  });
+
+  it('reads an item to edit, at the next revision after an edit, until it is deleted', async () => {
+    const { db, period } = await setUpItems();
+    const [rent] = readPeriodItems(db, period.id)!.fixedExpenses;
+
+    updateFixedExpense(db, rent.id, { ...rent, note: 'Originally ¥130,000' }, 2_000);
+
+    expect(readFixedExpense(db, rent.id)).toEqual({
+      ...rent,
+      note: 'Originally ¥130,000',
+      periodId: period.id,
+      position: 0,
+    });
+    expect(
+      db.select().from(fixedExpenses).where(eq(fixedExpenses.id, rent.id)).get(),
+    ).toMatchObject({ pending: true, syncError: null, localRev: 2, updatedAt: 2_000 });
+    deleteFixedExpense(db, rent.id, 3_000);
+    expect(readFixedExpense(db, rent.id)).toBeNull();
+  });
+
+  it('undoes a deletion by saving a copy under a new ID, in its old place', async () => {
+    const { db, period } = await setUpItems();
+    const [rent] = readPeriodItems(db, period.id)!.fixedExpenses;
+
+    const deleted = deleteFixedExpense(db, rent.id, 2_000)!;
+    const id = newId();
+    restoreFixedExpense(db, deleted, id, 3_000);
+
+    // A deleted row can't come back (BR-OFF-05): the old one stays a deletion marker.
+    expect(
+      db.select().from(fixedExpenses).where(eq(fixedExpenses.id, rent.id)).get(),
+    ).toMatchObject({ deletedAt: 2_000, pending: true });
+    expect(readPeriodItems(db, period.id)!.fixedExpenses).toEqual([
+      { ...rent, id },
+      expect.objectContaining({ name: 'Netflix' }),
+    ]);
+    expect(listed(db, period.id)).toEqual(['House Rent*', 'Netflix']);
   });
 });
 
@@ -516,20 +665,19 @@ describe('repeating fixed expenses (BR-INC-07, BR-CALC-11)', () => {
   };
 
   it.each([
-    { name: 'sets a repeat', before: null, after: weekly, localRev: 2, pending: true },
-    { name: 'changes a repeat’s N', before: weekly, after: { ...weekly, every: 2 }, localRev: 2, pending: true },
-    { name: 'clears a repeat', before: weekly, after: null, localRev: 2, pending: true },
-    { name: 'leaves an unchanged repeat alone', before: weekly, after: weekly, localRev: 1, pending: false },
-  ])('$name, and reads it back', async ({ before, after, localRev, pending }) => {
+    { name: 'sets a repeat', before: null, after: weekly },
+    { name: 'changes a repeat’s N', before: weekly, after: { ...weekly, every: 2 } },
+    { name: 'clears a repeat', before: weekly, after: null },
+  ])('$name, and reads it back', async ({ before, after }) => {
     const { db, period, rent } = await setUpRent(before);
 
-    saveFixedExpenses(db, period.id, [{ ...rent, repeat: after }], 2_000);
+    updateFixedExpense(db, rent.id, { ...rent, repeat: after }, 2_000);
 
     expect(readPeriodItems(db, period.id)!.fixedExpenses).toEqual([{ ...rent, repeat: after }]);
     expect(readPeriodRecords(db, '2026-10-29')?.fixedExpenses).toEqual([
       { amount: 120_000, repeat: after },
     ]);
-    expect(db.select().from(fixedExpenses).get()).toMatchObject({ localRev, pending });
+    expect(db.select().from(fixedExpenses).get()).toMatchObject({ localRev: 2, pending: true });
   });
 
   it('copies the repeat into the next period (BR-PER-03)', async () => {
@@ -545,22 +693,98 @@ describe('repeating fixed expenses (BR-INC-07, BR-CALC-11)', () => {
   });
 
   it('reads a stored rule missing a part as no repeat', async () => {
-    const { db, period } = await setUpRent(weekly);
+    const { db, period, rent } = await setUpRent(weekly);
     // As a row pulled from the API could hold, were it ever to let one through.
     db.update(fixedExpenses).set({ repeatUnit: null }).run();
 
     expect(readPeriodItems(db, period.id)!.fixedExpenses[0].repeat).toBeNull();
+    expect(readFixedExpense(db, rent.id)?.repeat).toBeNull();
     expect(readPeriodRecords(db, '2026-10-29')?.fixedExpenses).toEqual([
       { amount: 120_000, repeat: null },
     ]);
   });
 });
 
+describe('fixed expense icons (BR-INC-02)', () => {
+  /** Sets up House Rent without an icon, as setup saves it, and returns it as the editor reads it. */
+  const setUpRent = async () => {
+    const db = await saveFinishedSetup({
+      fixedExpenses: [{ name: 'House Rent', amount: 120_000, note: null, repeat: null }],
+    });
+    const period = readPeriodOn(db, '2026-10-29')!;
+    return { db, period, rent: readPeriodItems(db, period.id)!.fixedExpenses[0] };
+  };
+
+  it.each([
+    { name: 'starts without one from setup', icon: undefined, expected: null },
+    { name: 'sets one', icon: '🏠', expected: '🏠' },
+    { name: 'sets a joined emoji', icon: '👨‍👩‍👧', expected: '👨‍👩‍👧' },
+    { name: 'clears one back to none', icon: null, expected: null },
+  ])('$name, and reads it back', async ({ icon, expected }) => {
+    const { db, period, rent } = await setUpRent();
+    expect(rent.icon).toBeNull();
+    if (icon !== undefined) {
+      updateFixedExpense(db, rent.id, { ...rent, icon: '📺' }, 2_000);
+      updateFixedExpense(db, rent.id, { ...rent, icon }, 3_000);
+    }
+
+    expect(readPeriodItems(db, period.id)!.fixedExpenses[0].icon).toBe(expected);
+    expect(readFixedExpense(db, rent.id)?.icon).toBe(expected);
+  });
+
+  it('saves a new item with its icon', async () => {
+    const { db, period } = await setUpRent();
+
+    addFixedExpense(
+      db,
+      period.id,
+      { name: 'Netflix', amount: 1_490, note: null, repeat: null, icon: '📺' },
+      newId(),
+      2_000,
+    );
+
+    expect(readPeriodItems(db, period.id)!.fixedExpenses.map((item) => item.icon)).toEqual([
+      null,
+      '📺',
+    ]);
+  });
+
+  it('keeps the icon when a deletion is undone', async () => {
+    const { db, period, rent } = await setUpRent();
+    updateFixedExpense(db, rent.id, { ...rent, icon: '🏠' }, 2_000);
+
+    const deleted = deleteFixedExpense(db, rent.id, 3_000)!;
+    restoreFixedExpense(db, deleted, newId(), 4_000);
+
+    expect(readPeriodItems(db, period.id)!.fixedExpenses[0].icon).toBe('🏠');
+  });
+
+  it('copies the icon into the next period (BR-PER-03)', async () => {
+    const { db, rent } = await setUpRent();
+    updateFixedExpense(db, rent.id, { ...rent, icon: '🏠' }, 2_000);
+
+    ensureCurrentPeriod(db, '2026-11-25', 3_000);
+
+    const november = readPeriodOn(db, '2026-11-25')!;
+    expect(readPeriodItems(db, november.id)!.fixedExpenses[0].icon).toBe('🏠');
+  });
+});
+
 describe('saveSavingTarget (BR-TGT-01, BR-TGT-02)', () => {
   it.each([
     { name: 'changes the target', setupTarget: 100_000, amount: 80_000, localRev: 2 },
-    { name: 'sets a target the period didn’t have', setupTarget: null, amount: 80_000, localRev: 1 },
-    { name: 'clears it to 0 rather than deleting it', setupTarget: 100_000, amount: 0, localRev: 2 },
+    {
+      name: 'sets a target the period didn’t have',
+      setupTarget: null,
+      amount: 80_000,
+      localRev: 1,
+    },
+    {
+      name: 'clears it to 0 rather than deleting it',
+      setupTarget: 100_000,
+      amount: 0,
+      localRev: 2,
+    },
   ])('$name', async ({ setupTarget, amount, localRev }) => {
     const db = await saveFinishedSetup({ savingTarget: setupTarget });
     const period = readPeriodOn(db, '2026-10-29')!;
@@ -664,7 +888,11 @@ describe('deleteExpense and restoreExpense (BR-EXP-06)', () => {
     expect(deleted).toMatchObject({ id, amount: 1_000 });
     expect(readExpense(db, id)).toBeNull();
     expect(readPeriodExpenses(db, '2026-10-29')).toEqual([]);
-    expect(db.select().from(expenses).get()).toMatchObject({ deletedAt: 3_000, pending: true, localRev: 2 });
+    expect(db.select().from(expenses).get()).toMatchObject({
+      deletedAt: 3_000,
+      pending: true,
+      localRev: 2,
+    });
     expect(deleteExpense(db, id, 4_000)).toBeNull();
   });
 
@@ -701,8 +929,8 @@ describe('readNeighbourPeriods (BR-HIS-01)', () => {
   it('finds the periods before and after one, and none past either end', async () => {
     const db = await saveFinishedSetup();
     ensureCurrentPeriod(db, '2026-12-30', 2_000);
-    const [october, november, december] = ['2026-10-29', '2026-11-30', '2026-12-30'].map(
-      (date) => readPeriodOn(db, date)!,
+    const [october, november, december] = ['2026-10-29', '2026-11-30', '2026-12-30'].map((date) =>
+      readPeriodOn(db, date)!,
     );
 
     expect(readNeighbourPeriods(db, november)).toEqual({ previous: october, next: december });
@@ -713,7 +941,12 @@ describe('readNeighbourPeriods (BR-HIS-01)', () => {
 
 describe('extra income (BR-INC-06)', () => {
   /** Records extra income at noon on a date. */
-  const receive = (db: Database, date: string, amount: number, description: string | null = null) => {
+  const receive = (
+    db: Database,
+    date: string,
+    amount: number,
+    description: string | null = null,
+  ) => {
     const [year, month, day] = date.split('-').map(Number);
     const receivedAt = new Date(year, month - 1, day, 12).getTime();
     const id = newId();

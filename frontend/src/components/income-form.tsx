@@ -1,12 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useMemo, useState } from 'react';
-import { Controller, useForm, useWatch } from 'react-hook-form';
+import { Controller, useController, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { KeyboardAvoidingView, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text, View } from 'react-native';
 import { z } from 'zod';
 
 import { database } from '@/db/client';
@@ -21,12 +19,10 @@ import {
 import { localToday } from '@/domain/date';
 import { clampSpentAt } from '@/domain/expense';
 import { amountToText, type CurrencyCode, parseAmount } from '@/domain/money';
-import { ErrorText } from './error-text';
 
-import { AmountInput } from './amount-input';
 import { DateTimeField } from './date-time-field';
 import { deleteIncomeWithUndo } from './delete-expense';
-import { PressableScale } from './pressable-scale';
+import { RecordSheet } from './record-sheet';
 import { TextField } from './text-field';
 
 /** The form as typed: the amount stays text until it is saved. */
@@ -65,9 +61,8 @@ interface IncomeFormProps {
  * the sheet and offers to undo for a few seconds.
  */
 export function IncomeForm({ income }: IncomeFormProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const [failed, setFailed] = useState(false);
 
   const { currency, earliest } = useMemo(() => {
@@ -89,7 +84,8 @@ export function IncomeForm({ income }: IncomeFormProps) {
         }
       : { amount: '', description: '', receivedAt: openedAt },
   });
-  const amount = useWatch({ control, name: 'amount' });
+  const { field: amountField } = useController({ control, name: 'amount' });
+  const amount = amountField.value;
   const valid = parseAmount(amount, currency) !== null;
   const invalidAmount = amount.trim() !== '' && !valid;
   const [y, m, d] = earliest.split('-').map(Number);
@@ -130,118 +126,56 @@ export function IncomeForm({ income }: IncomeFormProps) {
   };
 
   return (
-    <KeyboardAvoidingView behavior="padding" className="flex-1 bg-white dark:bg-black">
-      <View className="flex-row items-center justify-between px-6 pb-2 pt-6">
-        <Text accessibilityRole="header" className="text-3xl font-bold text-black dark:text-white">
-          {income ? t('income.editTitle') : t('income.title')}
-        </Text>
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={t('expense.close')}
-          onPress={() => router.back()}
-          className="h-10 w-10 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-900"
-        >
-          <SymbolView name={{ ios: 'xmark', android: 'close' }} size={16} tintColor="#6B7280" />
-        </PressableScale>
-      </View>
-
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerClassName="gap-6 px-6 pb-6 pt-2"
-      >
-        <View className="gap-2">
-          <Controller
-            control={control}
-            name="amount"
-            render={({ field }) => (
-              <AmountInput
-                currency={currency}
-                locale={i18n.language}
-                value={field.value}
-                onChangeText={field.onChange}
-                invalid={invalidAmount}
-                autoFocus={!income}
-                accessibilityLabel={t('expense.amount')}
-                placeholder="0"
-              />
-            )}
+    <RecordSheet
+      title={income ? t('income.editTitle') : t('income.title')}
+      amount={{
+        currency,
+        value: amount,
+        onChange: amountField.onChange,
+        error: invalidAmount ? t('expense.invalidAmount') : undefined,
+        autoFocus: !income,
+      }}
+      failed={failed ? t('income.failed') : undefined}
+      canSave={valid}
+      onSave={() => void handleSubmit(save)()}
+      deleteButton={income && { label: t('income.delete'), onPress: remove }}
+    >
+      <Controller
+        control={control}
+        name="description"
+        render={({ field }) => (
+          <TextField
+            accessibilityLabel={t('income.description')}
+            value={field.value}
+            onChangeText={field.onChange}
+            onBlur={field.onBlur}
+            placeholder={t('income.descriptionPlaceholder')}
+            placeholderTextColor="#9CA3AF"
+            multiline
+            maxLength={500}
+            className="min-h-14 rounded-2xl bg-gray-100 px-4 py-4 text-black dark:bg-gray-900 dark:text-white"
           />
-          {invalidAmount && (
-            <ErrorText className="text-sm text-red-500">{t('expense.invalidAmount')}</ErrorText>
-          )}
-        </View>
+        )}
+      />
 
+      <View className="flex-row items-center justify-between gap-4 rounded-3xl bg-gray-50 px-5 py-3 dark:bg-gray-950">
+        <Text className="text-base font-medium text-black dark:text-white">
+          {t('expense.when')}
+        </Text>
         <Controller
           control={control}
-          name="description"
+          name="receivedAt"
           render={({ field }) => (
-            <TextField
-              accessibilityLabel={t('income.description')}
+            <DateTimeField
+              label={t('expense.when')}
               value={field.value}
-              onChangeText={field.onChange}
-              onBlur={field.onBlur}
-              placeholder={t('income.descriptionPlaceholder')}
-              placeholderTextColor="#9CA3AF"
-              multiline
-              maxLength={500}
-              className="min-h-14 rounded-2xl bg-gray-100 px-4 py-4 text-black dark:bg-gray-900 dark:text-white"
+              onChange={(value) => field.onChange(clampSpentAt(value, Date.now(), earliest))}
+              min={new Date(y, m - 1, d)}
+              max={new Date()}
             />
           )}
         />
-
-        <View className="flex-row items-center justify-between gap-4 rounded-3xl bg-gray-50 px-5 py-3 dark:bg-gray-950">
-          <Text className="text-base font-medium text-black dark:text-white">
-            {t('expense.when')}
-          </Text>
-          <Controller
-            control={control}
-            name="receivedAt"
-            render={({ field }) => (
-              <DateTimeField
-                label={t('expense.when')}
-                value={field.value}
-                onChange={(value) => field.onChange(clampSpentAt(value, Date.now(), earliest))}
-                min={new Date(y, m - 1, d)}
-                max={new Date()}
-              />
-            )}
-          />
-        </View>
-      </ScrollView>
-
-      <View style={{ paddingBottom: insets.bottom + 12 }} className="gap-2 px-6 pt-3">
-        {failed && (
-          <ErrorText className="text-center text-sm text-red-500">{t('income.failed')}</ErrorText>
-        )}
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !valid }}
-          disabled={!valid}
-          onPress={() => void handleSubmit(save)()}
-          className={`min-h-14 items-center justify-center rounded-2xl ${
-            valid ? 'bg-emerald-500' : 'bg-gray-200 dark:bg-gray-800'
-          }`}
-        >
-          <Text
-            className={`text-lg font-semibold ${
-              valid ? 'text-white' : 'text-gray-400 dark:text-gray-600'
-            }`}
-          >
-            {t('expense.save')}
-          </Text>
-        </PressableScale>
-        {income && (
-          <PressableScale
-            accessibilityRole="button"
-            onPress={remove}
-            className="min-h-12 items-center justify-center"
-          >
-            <Text className="text-base font-semibold text-red-600 dark:text-red-400">
-              {t('income.delete')}
-            </Text>
-          </PressableScale>
-        )}
       </View>
-    </KeyboardAvoidingView>
+    </RecordSheet>
   );
 }

@@ -331,7 +331,8 @@
   "undo": {
     "undo": "元に戻す",
     "expenseDeleted": "支出を削除しました",
-    "incomeDeleted": "収入を削除しました"
+    "incomeDeleted": "収入を削除しました",
+    "fixedExpenseDeleted": "固定費を削除しました"
   },
   "income": {
     "title": "新しい収入",
@@ -340,6 +341,21 @@
     "descriptionPlaceholder": "メモ（例：アキから夕食代の返金）",
     "delete": "収入を削除",
     "failed": "収入を保存できませんでした。もう一度お試しください。"
+  },
+  "fixedExpense": {
+    "title": "新しい固定費",
+    "editTitle": "固定費を編集",
+    "icon": "アイコン",
+    "iconHint": "キーボードから絵文字を入力。空にすると💰になります。",
+    "delete": "固定費を削除",
+    "failed": "固定費を保存できませんでした。もう一度お試しください。",
+    "invalidAmount": "0以上の金額を、通貨の小数桁数以内で入力してください。",
+    "empty": "この期間の固定費はありません。",
+    "every": {
+      "day": "{{count}}日ごと",
+      "week": "{{count}}週間ごと",
+      "month": "{{count}}か月ごと"
+    }
   },
   "chart": {
     "title": "支出のグラフ",

@@ -2,7 +2,7 @@
 // its charges in a period come to (BR-CALC-11).
 import { addDays, dateParts, daysBetween, daysInMonth, type IsoDate, makeDate } from './date';
 import type { Minor } from './money';
-import type { Period } from './period';
+import { inPeriod, type Period } from './period';
 
 /** The units a repeating fixed expense counts its interval in, in the order the editor offers them. */
 export const REPEAT_UNITS = ['day', 'week', 'month'] as const;
@@ -86,6 +86,14 @@ export const repeatColumns = (repeat: Repeat | null): RepeatColumns => ({
   repeatUnit: repeat?.unit ?? null,
   repeatFrom: repeat?.from ?? null,
 });
+
+/**
+ * Picks a new repeat's first charge for a period's fixed expense (BR-INC-07):
+ * today when the period is the current one, and its first day otherwise.
+ * @returns e.g. Nov 15 for November on Nov 15, and Oct 1 for October.
+ */
+export const defaultFirstCharge = (period: Period, today: IsoDate): IsoDate =>
+  inPeriod(period, today) ? today : period.start;
 
 /**
  * Finds the date of a monthly repeat's charge: `months` months after the

@@ -1,6 +1,7 @@
 import type { Period } from '@/domain/period';
 import {
   chargesIn,
+  defaultFirstCharge,
   type FixedCharge,
   fixedExpensesTotal,
   parseRepeat,
@@ -218,5 +219,15 @@ describe('parseRepeat and repeatColumns (BR-INC-07)', () => {
     const { repeatEvery, repeatUnit, repeatFrom } = repeatColumns(repeat);
 
     expect(parseRepeat(repeatEvery, repeatUnit, repeatFrom)).toEqual(repeat);
+  });
+});
+
+describe('defaultFirstCharge (BR-INC-07)', () => {
+  it.each([
+    { name: 'today in the current period', today: '2026-11-15', expected: '2026-11-15' },
+    { name: 'the first day of a past period', today: '2026-12-02', expected: '2026-11-01' },
+    { name: 'the first day of a period not started yet', today: '2026-10-31', expected: '2026-11-01' },
+  ])('is $name', ({ today, expected }) => {
+    expect(defaultFirstCharge(NOVEMBER, today)).toBe(expected);
   });
 });

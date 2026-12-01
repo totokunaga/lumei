@@ -111,6 +111,12 @@ model FixedExpenseRow {
 
   /** The date of the first charge, `YYYY-MM-DD` (BR-INC-07). */
   @example("2026-11-03") repeat_from?: string | null;
+
+  /**
+   * Its icon, one emoji, never empty (BR-INC-02). Null shows the default 💰.
+   * Older app versions leave it out.
+   */
+  @example("🏠") icon?: string | null;
 }
 
 /** The saving target of a period (BR-TGT-01). */

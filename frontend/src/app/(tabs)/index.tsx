@@ -558,7 +558,9 @@ function TitledCard({
   children: ReactNode;
 }) {
   return (
-    <View className="flex-1 gap-2">
+    // `grow`, not `flex-1`: the pager sizes its pages from their content, so a
+    // zero basis would collapse every card to nothing.
+    <View className="grow gap-2">
       <Text
         accessibilityRole="header"
         numberOfLines={1}

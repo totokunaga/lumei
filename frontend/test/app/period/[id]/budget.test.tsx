@@ -1,6 +1,6 @@
-// The editors of a period's income, fixed expenses, and saving target,
-// opened from the period's summary sheet (BR-INC-01 to BR-INC-05, BR-TGT-01
-// to BR-TGT-03).
+// The editors of a period's income and saving target, opened from the
+// period's summary sheet (BR-INC-01, BR-INC-03 to BR-INC-05, BR-TGT-01 to
+// BR-TGT-03). Fixed expenses have their own list: see fixed-expenses.test.tsx.
 import { fireEvent, screen } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { renderRouter } from 'expo-router/testing-library';
@@ -60,14 +60,6 @@ describe('Period budget editors (BR-INC-01, BR-TGT-01)', () => {
       after: 'Planned income: ¥330,000',
       allowance: '¥11,250',
     },
-    {
-      name: 'fixed expenses, with 0 allowed (BR-INC-04)',
-      row: 'Fixed expenses: ¥100,000',
-      title: 'Fixed expenses',
-      amount: '0',
-      after: 'Fixed expenses: ¥0',
-      allowance: '¥15,625',
-    },
   ])('edits the period’s $name', async ({ row, title, amount, after, allowance }) => {
     await openSummary();
 
@@ -81,44 +73,6 @@ describe('Period budget editors (BR-INC-01, BR-TGT-01)', () => {
     // Saving returns to the summary (BR-DSH-03).
     expect(screen).toHavePathname(expect.stringMatching(/^\/period\/[^/]+\/summary$/));
     await expectAllowance(allowance);
-  });
-
-  it('repeats a fixed expense every 2 weeks from Nov 3, counting each charge (BR-INC-07, BR-CALC-11)', async () => {
-    await openSummary();
-    await fireEvent.press(screen.getByLabelText('Fixed expenses: ¥100,000'));
-    expect(await screen.findByText('Fixed expenses')).toBeOnTheScreen();
-    await fireEvent.changeText(screen.getByLabelText('Amount'), '10000');
-    // A picker's options are radio buttons in tests.
-    await fireEvent.press(screen.getByText('Weekly'));
-    // The first charge starts as today, in the current period: Nov 15, 22, and 29.
-    expect(screen.getByText('3 times this period: ¥30,000')).toBeOnTheScreen();
-    await fireEvent.changeText(screen.getByLabelText('Repeat interval'), '2');
-    await fireEvent(screen.getByLabelText('First charge'), 'dateChange', new Date(2026, 10, 3, 9));
-
-    // Nov 3 and Nov 17.
-    expect(screen.getByText('2 times this period: ¥20,000')).toBeOnTheScreen();
-    expect(screen.getByText('Total ¥20,000')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Save'));
-
-    expect(await screen.findByLabelText('Fixed expenses: ¥20,000')).toBeOnTheScreen();
-    // ¥300,000 − ¥20,000 − ¥50,000 target, over the 16 days left.
-    await expectAllowance('¥14,375');
-    expect(screen.getByLabelText('Fixed expenses: ¥20,000 in total')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'House Rent, ¥20,000' })).toBeOnTheScreen();
-  });
-
-  it.each([
-    { name: 'an N of 0', every: '0' },
-    { name: 'no N', every: '' },
-  ])('rejects a repeat with $name', async ({ every }) => {
-    await openSummary();
-    await fireEvent.press(screen.getByLabelText('Fixed expenses: ¥100,000'));
-    await fireEvent.press(await screen.findByText('Monthly'));
-    await fireEvent.changeText(screen.getByLabelText('Repeat interval'), every);
-    await fireEvent.press(screen.getByText('Save'));
-
-    expect(await screen.findByText('Enter a whole number from 1 to 99.')).toBeOnTheScreen();
-    expect(screen).toHavePathname(expect.stringMatching(/\/fixed-expenses$/));
   });
 
   it('reorders the items, and saves them in the new order (BR-INC-05)', async () => {
@@ -175,18 +129,6 @@ describe('Period budget editors (BR-INC-01, BR-TGT-01)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/more than your income minus/);
     await fireEvent.press(screen.getByText('Save'));
     expect(await screen.findByLabelText('Saving target: ¥250,000')).toBeOnTheScreen();
-  });
-
-  it('opens the fixed expenses editor from the home screen’s expense list (BR-DSH-06)', async () => {
-    await SecureStore.setItemAsync('lumei.session', JSON.stringify(storedSessionFor()));
-    await finishedSetup();
-    mockApi({ ...syncApi, 'GET /me': json(200, testUser) });
-    await renderRouter(routes, { initialUrl: '/' });
-
-    await fireEvent.press(await screen.findByRole('button', { name: 'House Rent, ¥100,000' }));
-
-    expect(await screen.findByText(/^For Nov 1 – Nov 30\./)).toBeOnTheScreen();
-    expect(screen).toHavePathname(expect.stringMatching(/\/fixed-expenses$/));
   });
 
   it('closes without saving', async () => {

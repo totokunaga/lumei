@@ -801,7 +801,8 @@ func incomeSyncRow(id, periodID string, updatedAt int64) syncRow {
 }
 
 // fixedExpenseSyncRow builds a fixed expense row of a period, charged once in
-// each period. It leaves the repeat fields out, as older app versions do.
+// each period. It leaves the repeat fields and the icon out, as older app
+// versions do.
 func fixedExpenseSyncRow(id, periodID string, updatedAt int64) syncRow {
 	return syncRow{
 		"table": "fixed_expenses", "id": id, "updated_at": updatedAt, "deleted_at": nil,

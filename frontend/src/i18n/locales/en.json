@@ -331,7 +331,8 @@
   "undo": {
     "undo": "Undo",
     "expenseDeleted": "Expense deleted",
-    "incomeDeleted": "Income deleted"
+    "incomeDeleted": "Income deleted",
+    "fixedExpenseDeleted": "Fixed expense deleted"
   },
   "income": {
     "title": "New income",
@@ -340,6 +341,21 @@
     "descriptionPlaceholder": "Description, e.g. Aki paid back dinner",
     "delete": "Delete income",
     "failed": "The income couldn't be saved. Try again."
+  },
+  "fixedExpense": {
+    "title": "New fixed expense",
+    "editTitle": "Edit fixed expense",
+    "icon": "Icon",
+    "iconHint": "Type an emoji from the keyboard. Leave it empty for 💰.",
+    "delete": "Delete fixed expense",
+    "failed": "The fixed expense couldn't be saved. Try again.",
+    "invalidAmount": "Enter an amount of 0 or more, with no more decimals than the currency has.",
+    "empty": "No fixed expenses in this period.",
+    "every": {
+      "day": "Every {{count}} days",
+      "week": "Every {{count}} weeks",
+      "month": "Every {{count}} months"
+    }
   },
   "chart": {
     "title": "Spending chart",

@@ -382,6 +382,10 @@ type FixedExpenseRow struct {
 	// DeletedAt When the user deleted the record, or null while it exists. The row stays as a tombstone.
 	DeletedAt *int64 `json:"deleted_at"`
 
+	// Icon Its icon, one emoji, never empty (BR-INC-02). Null shows the default 💰.
+	// Older app versions leave it out.
+	Icon *string `json:"icon,omitempty"`
+
 	// Id A UUID made on the device.
 	Id       string  `json:"id"`
 	Name     string  `json:"name"`

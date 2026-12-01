@@ -331,7 +331,8 @@
   "undo": {
     "undo": "Annuler",
     "expenseDeleted": "Dépense supprimée",
-    "incomeDeleted": "Revenu supprimé"
+    "incomeDeleted": "Revenu supprimé",
+    "fixedExpenseDeleted": "Dépense fixe supprimée"
   },
   "income": {
     "title": "Nouveau revenu",
@@ -340,6 +341,21 @@
     "descriptionPlaceholder": "Description, ex. Aki a remboursé le dîner",
     "delete": "Supprimer le revenu",
     "failed": "Le revenu n'a pas pu être enregistré. Réessayez."
+  },
+  "fixedExpense": {
+    "title": "Nouvelle dépense fixe",
+    "editTitle": "Modifier la dépense fixe",
+    "icon": "Icône",
+    "iconHint": "Saisissez un emoji avec le clavier. Laissez vide pour 💰.",
+    "delete": "Supprimer la dépense fixe",
+    "failed": "La dépense fixe n'a pas pu être enregistrée. Réessayez.",
+    "invalidAmount": "Saisissez un montant de 0 ou plus, sans plus de décimales que la devise n'en a.",
+    "empty": "Aucune dépense fixe sur cette période.",
+    "every": {
+      "day": "Tous les {{count}} jours",
+      "week": "Toutes les {{count}} semaines",
+      "month": "Tous les {{count}} mois"
+    }
   },
   "chart": {
     "title": "Graphique des dépenses",

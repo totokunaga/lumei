@@ -1,14 +1,14 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { SymbolView } from 'expo-symbols';
 import { useMemo, useState } from 'react';
-import { type Control, Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
+import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import Animated, { FadeOut, ReduceMotion } from 'react-native-reanimated';
 import { z } from 'zod';
 
 import { moveItem } from '@/domain/category';
-import { dateParts, type IsoDate, localToday } from '@/domain/date';
+import type { IsoDate } from '@/domain/date';
 import {
   amountToText,
   type CurrencyCode,
@@ -17,25 +17,25 @@ import {
   type Minor,
   parseAmount,
 } from '@/domain/money';
-import { inPeriod, type Period } from '@/domain/period';
-import {
-  chargesIn,
-  parseRepeat,
-  type Repeat,
-  REPEAT_UNITS,
-  type RepeatUnit,
-} from '@/domain/repeat';
+import type { Period } from '@/domain/period';
+import { chargesIn, defaultFirstCharge, type Repeat } from '@/domain/repeat';
 
 import { AmountInput } from './amount-input';
 import { CountingText } from './counting-text';
-import { DateTimeField } from './date-time-field';
+import { ErrorText } from './error-text';
 import { listLayout, riseIn } from './motion';
 import { PressableScale } from './pressable-scale';
+import {
+  isInvalidRepeat,
+  readRepeat,
+  type RepeatDraft,
+  repeatDraft,
+  repeatDraftSchema,
+  RepeatFields,
+} from './repeat-fields';
 import { ReorderableList } from './reorderable-list';
-import { SelectRow } from './select-row';
 import { SetupStep } from './setup-step';
 import { TextField } from './text-field';
-import { ErrorText } from './error-text';
 
 /**
  * An item as the form returns it: amounts in minor units, an empty note as
@@ -87,12 +87,8 @@ interface Row {
   name: string;
   amount: string;
   note: string;
-  /** `'none'` for once a period, or the unit of "every N units" (BR-INC-07). */
-  repeat: 'none' | RepeatUnit;
-  /** The N of "every N units". */
-  every: string;
-  /** The first charge; empty without `repeats`. */
-  from: IsoDate;
+  /** Its repeat (BR-INC-07); its first charge is empty without `repeats`. */
+  repeat: RepeatDraft;
 }
 
 const emptyRow: Row = {
@@ -100,9 +96,7 @@ const emptyRow: Row = {
   name: '',
   amount: '',
   note: '',
-  repeat: 'none',
-  every: '1',
-  from: '',
+  repeat: repeatDraft(null, ''),
 };
 
 /**
@@ -111,14 +105,6 @@ const emptyRow: Row = {
  * @returns True if every field is blank.
  */
 const isBlank = (row: Row): boolean => !row.name.trim() && !row.amount.trim() && !row.note.trim();
-
-/**
- * Reads a row's repeat as typed (BR-INC-07).
- * @returns The repeat, or null for once a period, and for an N that isn't a
- *   whole number from 1 to 99.
- */
-const readRepeat = (row: Row): Repeat | null =>
-  parseRepeat(/^\d+$/.test(row.every.trim()) ? Number(row.every) : null, row.repeat, row.from);
 
 /**
  * Builds the form's validation: each row that isn't blank needs a name and an
@@ -136,9 +122,7 @@ const formSchema = (currency: CurrencyCode) =>
           name: z.string(),
           amount: z.string(),
           note: z.string(),
-          repeat: z.enum(['none', ...REPEAT_UNITS]),
-          every: z.string(),
-          from: z.string(),
+          repeat: repeatDraftSchema,
         })
         .superRefine((row, ctx) => {
           if (isBlank(row)) {
@@ -150,8 +134,8 @@ const formSchema = (currency: CurrencyCode) =>
           if (parseAmount(row.amount, currency, { allowZero: true }) === null) {
             ctx.addIssue({ code: 'custom', path: ['amount'], message: 'invalidAmount' });
           }
-          if (row.repeat !== 'none' && readRepeat(row) === null) {
-            ctx.addIssue({ code: 'custom', path: ['every'], message: 'invalidRepeatEvery' });
+          if (isInvalidRepeat(row.repeat)) {
+            ctx.addIssue({ code: 'custom', path: ['repeat'], message: 'invalidRepeatEvery' });
           }
         }),
     ),
@@ -185,12 +169,8 @@ export function ItemListForm({
 }: ItemListFormProps) {
   const { t, i18n } = useTranslation();
   const schema = useMemo(() => formSchema(currency), [currency]);
-  const firstCharge = !repeats
-    ? ''
-    : inPeriod(repeats.period, repeats.today)
-      ? repeats.today
-      : repeats.period.start;
-  const blankRow: Row = { ...emptyRow, from: firstCharge };
+  const firstCharge = repeats ? defaultFirstCharge(repeats.period, repeats.today) : '';
+  const blankRow: Row = { ...emptyRow, repeat: repeatDraft(null, firstCharge) };
   const {
     control,
     handleSubmit,
@@ -205,9 +185,7 @@ export function ItemListForm({
               name: item.name,
               amount: amountToText(item.amount, currency),
               note: item.note ?? '',
-              repeat: item.repeat?.unit ?? 'none',
-              every: String(item.repeat?.every ?? 1),
-              from: item.repeat?.from ?? firstCharge,
+              repeat: repeatDraft(item.repeat ?? null, firstCharge),
             }))
           : [blankRow],
     },
@@ -237,7 +215,7 @@ export function ItemListForm({
     (sum, row) =>
       sum +
       (parseAmount(row.amount, currency, { allowZero: true }) ?? 0) *
-        (repeats ? chargesIn(repeats.period, readRepeat(row)) : 1),
+        (repeats ? chargesIn(repeats.period, readRepeat(row.repeat)) : 1),
     0,
   );
   const example = amountToText(CURRENCY_EXAMPLE, currency);
@@ -252,7 +230,7 @@ export function ItemListForm({
           name: row.name.trim(),
           amount: parseAmount(row.amount, currency, { allowZero: true }) ?? 0,
           note: row.note.trim() || null,
-          ...(repeats ? { repeat: readRepeat(row) } : {}),
+          ...(repeats ? { repeat: readRepeat(row.repeat) } : {}),
         })),
     ),
   );
@@ -405,15 +383,26 @@ export function ItemListForm({
                 )}
               />
             )}
-            {repeats && rows[index] && (
-              <RepeatFields
+            {repeats && (
+              <Controller
                 control={control}
-                index={index}
-                count={fields.length}
-                row={rows[index]}
-                period={repeats.period}
-                currency={currency}
-                invalid={!!errors.items?.[index]?.every}
+                name={`items.${index}.repeat`}
+                render={({ field: { value, onChange } }) => (
+                  <RepeatFields
+                    value={value}
+                    onChange={onChange}
+                    amount={
+                      parseAmount(rows[index]?.amount ?? '', currency, { allowZero: true }) ?? 0
+                    }
+                    period={repeats.period}
+                    currency={currency}
+                    invalid={!!errors.items?.[index]?.repeat}
+                    accessibilityHint={t('setup.items.position', {
+                      n: index + 1,
+                      count: fields.length,
+                    })}
+                  />
+                )}
               />
             )}
             {rowError(errors.items?.[index]) && (
@@ -440,138 +429,6 @@ export function ItemListForm({
   );
 }
 
-/** Props of `RepeatFields`. */
-interface RepeatFieldsProps {
-  control: Control<{ items: Row[] }>;
-  /** The row's place in the list, from 0. */
-  index: number;
-  /** How many rows the list has. */
-  count: number;
-  row: Row;
-  period: Period;
-  currency: CurrencyCode;
-  /** Shows the N in the error color. */
-  invalid: boolean;
-}
-
-/**
- * Renders a fixed expense's repeat in its card (BR-INC-07): "Repeats", with
- * "Once a period" or a unit, and for a repeating one its N, e.g. "Every 2
- * weeks", its first charge, and how often it is charged in the period with
- * what that comes to, e.g. "4 times this period: ¥2,000" (BR-CALC-11).
- */
-function RepeatFields({
-  control,
-  index,
-  count,
-  row,
-  period,
-  currency,
-  invalid,
-}: RepeatFieldsProps) {
-  const { t, i18n } = useTranslation();
-  const repeat = readRepeat(row);
-  const charges = repeat && chargesIn(period, repeat);
-  const amount = parseAmount(row.amount, currency, { allowZero: true }) ?? 0;
-
-  return (
-    <>
-      <Controller
-        control={control}
-        name={`items.${index}.repeat`}
-        render={({ field: { value, onChange } }) => (
-          <SelectRow
-            label={t('setup.items.repeat.label')}
-            value={value}
-            onChange={onChange}
-            options={[
-              { value: 'none', label: t('setup.items.repeat.once') },
-              ...REPEAT_UNITS.map((unit) => ({
-                value: unit,
-                label: t(`setup.items.repeat.${unit}`),
-              })),
-            ]}
-          />
-        )}
-      />
-      {row.repeat !== 'none' && (
-        <Animated.View
-          entering={riseIn()}
-          exiting={FadeOut.duration(150).reduceMotion(ReduceMotion.System)}
-          className="gap-2"
-        >
-          <View className="min-h-14 flex-row items-center justify-between gap-3 rounded-2xl bg-gray-100 py-1 pl-4 pr-2 dark:bg-gray-900">
-            <Text className="text-base font-medium text-gray-500 dark:text-gray-400">
-              {t('setup.items.repeat.every')}
-            </Text>
-            <View className="flex-row items-center gap-2">
-              <Controller
-                control={control}
-                name={`items.${index}.every`}
-                render={({ field: { value, onChange, onBlur } }) => (
-                  <TextField
-                    fontSize={18}
-                    accessibilityLabel={t('setup.items.repeat.interval')}
-                    accessibilityHint={t('setup.items.position', { n: index + 1, count })}
-                    value={value}
-                    onChangeText={onChange}
-                    onBlur={onBlur}
-                    keyboardType="number-pad"
-                    maxLength={2}
-                    className={`min-h-11 w-16 rounded-xl border-2 bg-white text-center text-black dark:bg-gray-800 dark:text-white ${
-                      invalid ? 'border-red-500' : 'border-transparent'
-                    }`}
-                  />
-                )}
-              />
-              <Text className="pr-2 text-base text-black dark:text-white">
-                {t(`setup.items.repeat.unit.${row.repeat}`, { count: repeat?.every ?? 1 })}
-              </Text>
-            </View>
-          </View>
-          <View className="min-h-14 flex-row items-center justify-between gap-3 rounded-2xl bg-gray-100 py-1 pl-4 pr-2 dark:bg-gray-900">
-            <Text className="text-base font-medium text-gray-500 dark:text-gray-400">
-              {t('setup.items.repeat.from')}
-            </Text>
-            <Controller
-              control={control}
-              name={`items.${index}.from`}
-              render={({ field: { value, onChange } }) => (
-                <DateTimeField
-                  mode="date"
-                  label={t('setup.items.repeat.from')}
-                  value={noonOf(value)}
-                  onChange={(moment) => onChange(localToday(new Date(moment)))}
-                />
-              )}
-            />
-          </View>
-          {charges !== null && (
-            <Text className="px-1 text-sm text-gray-500 dark:text-gray-400">
-              {charges === 0
-                ? t('setup.items.repeat.none')
-                : t('setup.items.repeat.charges', {
-                    count: charges,
-                    amount: formatMoney(amount * charges, currency, i18n.language),
-                  })}
-            </Text>
-          )}
-        </Animated.View>
-      )}
-    </>
-  );
-}
-
-/**
- * Converts a date to noon of that day in the device's time zone, for a date
- * picker: noon is the same day whatever a daylight-saving change does.
- * @returns Milliseconds since the epoch.
- */
-const noonOf = (date: IsoDate): number => {
-  const { year, month, day } = dateParts(date);
-  return new Date(year, month - 1, day, 12).getTime();
-};
-
 /** A message shown under a row, as a key under `setup.errors`. */
 type RowError = 'nameRequired' | 'invalidAmount' | 'invalidRepeatEvery';
 
@@ -582,10 +439,11 @@ type RowError = 'nameRequired' | 'invalidAmount' | 'invalidRepeatEvery';
  */
 const rowError = (
   error:
-    | { name?: { message?: string }; amount?: { message?: string }; every?: { message?: string } }
+    | { name?: { message?: string }; amount?: { message?: string }; repeat?: { message?: string } }
     | undefined,
 ): RowError | undefined =>
-  (error?.name?.message ?? error?.amount?.message ?? error?.every?.message) as RowError | undefined;
+  (error?.name?.message ?? error?.amount?.message ?? error?.repeat?.message) as
+    RowError | undefined;
 
 /** The example amount in error messages and placeholders, in minor units: 1234.56 or ¥123,456. */
 const CURRENCY_EXAMPLE: Minor = 123_456;

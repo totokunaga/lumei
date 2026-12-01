@@ -3,10 +3,9 @@ import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useMemo, useState } from 'react';
-import { Controller, useForm, useWatch } from 'react-hook-form';
+import { Controller, useController, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { KeyboardAvoidingView, ScrollView, Switch, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Switch, Text, View } from 'react-native';
 import { z } from 'zod';
 
 import { database } from '@/db/client';
@@ -26,13 +25,12 @@ import { localToday } from '@/domain/date';
 import { clampSpentAt, isOverToday } from '@/domain/expense';
 import { amountToText, type CurrencyCode, parseAmount } from '@/domain/money';
 import { type Coordinates, readLocation, useCaptureLocation } from '@/lib/location';
-import { ErrorText } from './error-text';
 
-import { AmountInput } from './amount-input';
 import { DateTimeField } from './date-time-field';
-import { LocationMap } from './location-map';
 import { deleteExpenseWithUndo } from './delete-expense';
+import { LocationMap } from './location-map';
 import { PressableScale } from './pressable-scale';
+import { RecordSheet } from './record-sheet';
 import { TextField } from './text-field';
 
 /** The form as typed: the amount stays text until it is saved. */
@@ -78,9 +76,8 @@ interface ExpenseFormProps {
  * offers to undo for a few seconds.
  */
 export function ExpenseForm({ expense }: ExpenseFormProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const [failed, setFailed] = useState(false);
 
   // Read once: the sheet records into the categories and period as they were when it opened.
@@ -114,7 +111,9 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
         }
       : { amount: '', categoryId: '', isBigPurchase: false, spentAt: openedAt, description: '' },
   });
-  const [amount, categoryId] = useWatch({ control, name: ['amount', 'categoryId'] });
+  const { field: amountField } = useController({ control, name: 'amount' });
+  const amount = amountField.value;
+  const categoryId = useWatch({ control, name: 'categoryId' });
   const valid = parseAmount(amount, currency) !== null && categoryId !== '';
   const invalidAmount = amount.trim() !== '' && parseAmount(amount, currency) === null;
   const [y, m, d] = earliest.split('-').map(Number);
@@ -188,229 +187,167 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
   };
 
   return (
-    <KeyboardAvoidingView behavior="padding" className="flex-1 bg-white dark:bg-black">
-      <View className="flex-row items-center justify-between px-6 pb-2 pt-6">
-        <Text accessibilityRole="header" className="text-3xl font-bold text-black dark:text-white">
-          {expense ? t('expense.editTitle') : t('expense.title')}
-        </Text>
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={t('expense.close')}
-          onPress={() => router.back()}
-          className="h-10 w-10 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-900"
+    <RecordSheet
+      title={expense ? t('expense.editTitle') : t('expense.title')}
+      amount={{
+        currency,
+        value: amountField.value,
+        onChange: amountField.onChange,
+        error: invalidAmount ? t('expense.invalidAmount') : undefined,
+        autoFocus: !expense,
+      }}
+      failed={failed ? t('expense.failed') : undefined}
+      canSave={valid}
+      onSave={() => void handleSubmit(save)()}
+      deleteButton={expense && { label: t('expense.delete'), onPress: remove }}
+    >
+      <View className="gap-3">
+        <Text
+          accessibilityRole="header"
+          className="text-sm font-medium uppercase text-gray-500 dark:text-gray-400"
         >
-          <SymbolView name={{ ios: 'xmark', android: 'close' }} size={16} tintColor="#6B7280" />
-        </PressableScale>
+          {t('expense.category')}
+        </Text>
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel={t('expense.category')}
+          className="flex-row flex-wrap gap-2"
+        >
+          {categories.map((category) => {
+            const selected = category.id === categoryId;
+            return (
+              <PressableScale
+                key={category.id}
+                accessibilityRole="radio"
+                // TalkBack reads a radio by `checked`, VoiceOver by `selected` (BR-NFR-07).
+                accessibilityState={{ selected, checked: selected }}
+                onPress={() => setValue('categoryId', category.id)}
+                className={`flex-row items-center gap-2 rounded-2xl px-4 py-3 ${
+                  selected ? 'bg-emerald-500' : 'bg-gray-100 dark:bg-gray-900'
+                }`}
+              >
+                <Text className="text-lg">{category.emoji}</Text>
+                <Text
+                  className={`text-base font-medium ${
+                    selected ? 'text-white' : 'text-black dark:text-white'
+                  }`}
+                >
+                  {category.name}
+                </Text>
+              </PressableScale>
+            );
+          })}
+        </View>
       </View>
 
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerClassName="gap-6 px-6 pb-6 pt-2"
-      >
-        <View className="gap-2">
+      <Controller
+        control={control}
+        name="description"
+        render={({ field }) => (
+          <TextField
+            accessibilityLabel={t('expense.description')}
+            value={field.value}
+            onChangeText={field.onChange}
+            onBlur={field.onBlur}
+            placeholder={t('expense.description')}
+            placeholderTextColor="#9CA3AF"
+            multiline
+            maxLength={500}
+            className="min-h-14 rounded-2xl bg-gray-100 px-4 py-4 text-black dark:bg-gray-900 dark:text-white"
+          />
+        )}
+      />
+
+      <View className="overflow-hidden rounded-3xl bg-gray-50 dark:bg-gray-950">
+        <View className="flex-row items-center justify-between gap-4 px-5 py-4">
+          <View className="flex-shrink gap-1">
+            <Text className="text-base font-medium text-black dark:text-white">
+              {t('expense.bigPurchase')}
+            </Text>
+            <Text className="text-sm text-gray-500 dark:text-gray-400">
+              {t('expense.bigPurchaseHint')}
+            </Text>
+          </View>
           <Controller
             control={control}
-            name="amount"
+            name="isBigPurchase"
             render={({ field }) => (
-              <AmountInput
-                currency={currency}
-                locale={i18n.language}
+              <Switch
+                accessibilityLabel={t('expense.bigPurchase')}
                 value={field.value}
-                onChangeText={field.onChange}
-                invalid={invalidAmount}
-                autoFocus={!expense}
-                accessibilityLabel={t('expense.amount')}
-                placeholder="0"
+                onValueChange={field.onChange}
+                trackColor={{ true: '#10B981' }}
               />
             )}
           />
-          {invalidAmount && (
-            <ErrorText className="text-sm text-red-500">{t('expense.invalidAmount')}</ErrorText>
-          )}
         </View>
-
-        <View className="gap-3">
-          <Text
-            accessibilityRole="header"
-            className="text-sm font-medium uppercase text-gray-500 dark:text-gray-400"
-          >
-            {t('expense.category')}
+        <View className="flex-row items-center justify-between gap-4 border-t border-gray-200 px-5 py-3 dark:border-gray-800">
+          <Text className="text-base font-medium text-black dark:text-white">
+            {t('expense.when')}
           </Text>
-          <View
-            accessibilityRole="radiogroup"
-            accessibilityLabel={t('expense.category')}
-            className="flex-row flex-wrap gap-2"
-          >
-            {categories.map((category) => {
-              const selected = category.id === categoryId;
-              return (
-                <PressableScale
-                  key={category.id}
-                  accessibilityRole="radio"
-                  // TalkBack reads a radio by `checked`, VoiceOver by `selected` (BR-NFR-07).
-                  accessibilityState={{ selected, checked: selected }}
-                  onPress={() => setValue('categoryId', category.id)}
-                  className={`flex-row items-center gap-2 rounded-2xl px-4 py-3 ${
-                    selected ? 'bg-emerald-500' : 'bg-gray-100 dark:bg-gray-900'
-                  }`}
-                >
-                  <Text className="text-lg">{category.emoji}</Text>
-                  <Text
-                    className={`text-base font-medium ${
-                      selected ? 'text-white' : 'text-black dark:text-white'
-                    }`}
-                  >
-                    {category.name}
-                  </Text>
-                </PressableScale>
-              );
-            })}
-          </View>
+          <Controller
+            control={control}
+            name="spentAt"
+            render={({ field }) => (
+              <DateTimeField
+                label={t('expense.when')}
+                value={field.value}
+                onChange={(value) => field.onChange(clampSpentAt(value, Date.now(), earliest))}
+                min={new Date(y, m - 1, d)}
+                max={new Date()}
+              />
+            )}
+          />
         </View>
+      </View>
 
-        <Controller
-          control={control}
-          name="description"
-          render={({ field }) => (
-            <TextField
-              accessibilityLabel={t('expense.description')}
-              value={field.value}
-              onChangeText={field.onChange}
-              onBlur={field.onBlur}
-              placeholder={t('expense.description')}
-              placeholderTextColor="#9CA3AF"
-              multiline
-              maxLength={500}
-              className="min-h-14 rounded-2xl bg-gray-100 px-4 py-4 text-black dark:bg-gray-900 dark:text-white"
-            />
-          )}
-        />
-
-        <View className="overflow-hidden rounded-3xl bg-gray-50 dark:bg-gray-950">
-          <View className="flex-row items-center justify-between gap-4 px-5 py-4">
-            <View className="flex-shrink gap-1">
-              <Text className="text-base font-medium text-black dark:text-white">
-                {t('expense.bigPurchase')}
-              </Text>
-              <Text className="text-sm text-gray-500 dark:text-gray-400">
-                {t('expense.bigPurchaseHint')}
-              </Text>
-            </View>
-            <Controller
-              control={control}
-              name="isBigPurchase"
-              render={({ field }) => (
-                <Switch
-                  accessibilityLabel={t('expense.bigPurchase')}
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  trackColor={{ true: '#10B981' }}
-                />
-              )}
-            />
-          </View>
-          <View className="flex-row items-center justify-between gap-4 border-t border-gray-200 px-5 py-3 dark:border-gray-800">
-            <Text className="text-base font-medium text-black dark:text-white">
-              {t('expense.when')}
-            </Text>
-            <Controller
-              control={control}
-              name="spentAt"
-              render={({ field }) => (
-                <DateTimeField
-                  label={t('expense.when')}
-                  value={field.value}
-                  onChange={(value) => field.onChange(clampSpentAt(value, Date.now(), earliest))}
-                  min={new Date(y, m - 1, d)}
-                  max={new Date()}
-                />
-              )}
-            />
-          </View>
-        </View>
-
-        <View className="gap-3">
-          <Text
-            accessibilityRole="header"
-            className="text-sm font-medium uppercase text-gray-500 dark:text-gray-400"
-          >
-            {t('expense.location')}
-          </Text>
-          {shownLocation ? (
-            <>
-              <LocationMap location={shownLocation} onMove={choose} />
-              <PressableScale
-                accessibilityRole="button"
-                onPress={() => choose(null)}
-                className="min-h-11 items-center justify-center self-start"
-              >
-                <Text className="text-base font-semibold text-red-600 dark:text-red-400">
-                  {t('expense.removeLocation')}
-                </Text>
-              </PressableScale>
-            </>
-          ) : !expense && !touched && captured.access === 'granted' ? (
-            <Text className="text-base text-gray-500 dark:text-gray-400">
-              {t('expense.locating')}
-            </Text>
-          ) : captured.access === 'denied' && !touched ? (
-            <Text className="text-base text-gray-500 dark:text-gray-400">
-              {t('expense.locationOff')}
-            </Text>
-          ) : (
+      <View className="gap-3">
+        <Text
+          accessibilityRole="header"
+          className="text-sm font-medium uppercase text-gray-500 dark:text-gray-400"
+        >
+          {t('expense.location')}
+        </Text>
+        {shownLocation ? (
+          <>
+            <LocationMap location={shownLocation} onMove={choose} />
             <PressableScale
               accessibilityRole="button"
-              accessibilityState={{ busy: locating }}
-              disabled={locating}
-              onPress={addCurrentLocation}
-              className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-gray-300 dark:border-gray-700"
+              onPress={() => choose(null)}
+              className="min-h-11 items-center justify-center self-start"
             >
-              <SymbolView
-                name={{ ios: 'location.fill', android: 'my_location' }}
-                size={16}
-                tintColor="#10B981"
-              />
-              <Text className="text-base font-semibold text-emerald-600 dark:text-emerald-400">
-                {locating ? t('expense.locating') : t('expense.addLocation')}
+              <Text className="text-base font-semibold text-red-600 dark:text-red-400">
+                {t('expense.removeLocation')}
               </Text>
             </PressableScale>
-          )}
-        </View>
-      </ScrollView>
-
-      <View style={{ paddingBottom: insets.bottom + 12 }} className="gap-2 px-6 pt-3">
-        {failed && (
-          <ErrorText className="text-center text-sm text-red-500">{t('expense.failed')}</ErrorText>
-        )}
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !valid }}
-          disabled={!valid}
-          onPress={() => void handleSubmit(save)()}
-          className={`min-h-14 items-center justify-center rounded-2xl ${
-            valid ? 'bg-emerald-500' : 'bg-gray-200 dark:bg-gray-800'
-          }`}
-        >
-          <Text
-            className={`text-lg font-semibold ${
-              valid ? 'text-white' : 'text-gray-400 dark:text-gray-600'
-            }`}
-          >
-            {t('expense.save')}
+          </>
+        ) : !expense && !touched && captured.access === 'granted' ? (
+          <Text className="text-base text-gray-500 dark:text-gray-400">
+            {t('expense.locating')}
           </Text>
-        </PressableScale>
-        {expense && (
+        ) : captured.access === 'denied' && !touched ? (
+          <Text className="text-base text-gray-500 dark:text-gray-400">
+            {t('expense.locationOff')}
+          </Text>
+        ) : (
           <PressableScale
             accessibilityRole="button"
-            onPress={remove}
-            className="min-h-12 items-center justify-center"
+            accessibilityState={{ busy: locating }}
+            disabled={locating}
+            onPress={addCurrentLocation}
+            className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-gray-300 dark:border-gray-700"
           >
-            <Text className="text-base font-semibold text-red-600 dark:text-red-400">
-              {t('expense.delete')}
+            <SymbolView
+              name={{ ios: 'location.fill', android: 'my_location' }}
+              size={16}
+              tintColor="#10B981"
+            />
+            <Text className="text-base font-semibold text-emerald-600 dark:text-emerald-400">
+              {locating ? t('expense.locating') : t('expense.addLocation')}
             </Text>
           </PressableScale>
         )}
       </View>
-    </KeyboardAvoidingView>
+    </RecordSheet>
   );
 }

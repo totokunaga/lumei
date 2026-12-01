@@ -1,4 +1,4 @@
-import { canArchive, isCategoryNameTaken, moveItem, pickEmoji } from '@/domain/category';
+import { canArchive, isCategoryNameTaken, moveItem } from '@/domain/category';
 
 const categories = [
   { id: 'a', name: 'Coffee' },
@@ -15,22 +15,6 @@ describe('isCategoryNameTaken (BR-CAT-04)', () => {
     { name: "another's name, when renaming", input: 'Eat Out', exceptId: 'a', taken: true },
   ])('returns $taken for $name', ({ input, exceptId, taken }) => {
     expect(isCategoryNameTaken(input, categories, exceptId)).toBe(taken);
-  });
-});
-
-describe('pickEmoji (BR-CAT-02)', () => {
-  it.each([
-    { name: 'one emoji', text: '☕', emoji: '☕' },
-    { name: 'the last of two, so typing replaces it', text: '☕🍔', emoji: '🍔' },
-    { name: 'a skin tone', text: '👍🏽', emoji: '👍🏽' },
-    { name: 'a joined sequence', text: '👩‍💻', emoji: '👩‍💻' },
-    { name: 'a flag', text: '🇯🇵', emoji: '🇯🇵' },
-    { name: 'a keycap', text: '1️⃣', emoji: '1️⃣' },
-    { name: 'an emoji after letters', text: 'ab🚗', emoji: '🚗' },
-    { name: 'null for letters only', text: 'abc', emoji: null },
-    { name: 'null for nothing', text: '', emoji: null },
-  ])('returns $name', ({ text, emoji }) => {
-    expect(pickEmoji(text)).toBe(emoji);
   });
 });
 

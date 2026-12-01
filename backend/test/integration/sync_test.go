@@ -213,6 +213,8 @@ func TestPushChanges(t *testing.T) {
 		repeating().with(syncRow{"repeat_every": 100}),
 		repeating().with(syncRow{"repeat_from": "2026-02-30"}),
 		repeating().with(syncRow{"repeat_from": "Nov 3"}),
+		// A set icon is never empty, like a category's emoji (BR-INC-02).
+		fixedExpenseSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"icon": ""}),
 		savingTargetSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"amount": -1}),
 		extraIncomeSyncRow(newRowID(), syncBaseTime).with(syncRow{"amount": 0}), // BR-EXP-08
 		extraIncomeSyncRow(newRowID(), syncBaseTime).with(syncRow{"date": "2026-11-31"}),
@@ -578,6 +580,28 @@ func TestPullChanges(t *testing.T) {
 				stopped := edit.with(syncRow{"repeat_every": nil, "repeat_unit": nil, "repeat_from": nil})
 				return pullReq(session.AccessToken, 0), assertBody(pulled{
 					Rows: normalized(t, repeating, once, stopped), Cursor: 4,
+				})
+			},
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name: "200 returns a fixed expense's icon as pushed, until an edit clears it (BR-INC-02)",
+			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
+				t.Helper()
+
+				session := newGoogleSession(t, ts)
+				period := newRowID()
+				rent := fixedExpenseSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"icon": "🏠"})
+				family := fixedExpenseSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"icon": "👨‍👩‍👧"})
+				clearing := fixedExpenseSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"icon": "📺"})
+				push(t, ts, session.AccessToken, rent, family, clearing)
+
+				cleared := clearing.with(syncRow{"updated_at": syncBaseTime + 1})
+				cleared["icon"] = nil
+				push(t, ts, session.AccessToken, cleared)
+				// A pulled row without an icon leaves the icon out.
+				return pullReq(session.AccessToken, 0), assertBody(pulled{
+					Rows: normalized(t, rent, family, cleared.with(syncRow{"icon": nil})), Cursor: 4,
 				})
 			},
 			expectedStatus: http.StatusOK,

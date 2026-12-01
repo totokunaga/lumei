@@ -119,12 +119,14 @@ type fixedExpenseModel struct {
 	RepeatUnit  *string `bun:"repeat_unit"`
 	// RepeatFrom is a date column, or null.
 	RepeatFrom *time.Time `bun:"repeat_from,type:date"`
+	Icon       *string    `bun:"icon"`
 }
 
 func (m *fixedExpenseModel) record() application.SyncRecord {
 	return application.FixedExpenseRecord{
 		PeriodID: m.PeriodID, Name: m.Name, Amount: m.Amount, Note: m.Note, Position: m.Position,
 		RepeatEvery: m.RepeatEvery, RepeatUnit: m.RepeatUnit, RepeatFrom: formatOptionalDate(m.RepeatFrom),
+		Icon: m.Icon,
 	}
 }
 
@@ -248,7 +250,7 @@ func toModel(row application.SyncRow, userID uuid.UUID, seq int64) (syncModel, e
 		return &fixedExpenseModel{
 			syncBase: base, PeriodID: r.PeriodID, Name: r.Name, Amount: r.Amount, Note: r.Note,
 			Position: r.Position, RepeatEvery: r.RepeatEvery, RepeatUnit: r.RepeatUnit,
-			RepeatFrom: repeatFrom,
+			RepeatFrom: repeatFrom, Icon: r.Icon,
 		}, nil
 	case application.SavingTargetRecord:
 		return &savingTargetModel{syncBase: base, PeriodID: r.PeriodID, Amount: r.Amount}, nil

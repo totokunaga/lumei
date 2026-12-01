@@ -120,6 +120,8 @@ type FixedExpenseRecord struct {
 	RepeatEvery *int
 	RepeatUnit  *string
 	RepeatFrom  *string
+	// Icon is one emoji, never empty, or nil for the default 💰 (BR-INC-02).
+	Icon *string
 }
 
 // SavingTargetRecord is the saving target of a period (BR-TGT-01).
@@ -564,7 +566,7 @@ func (r FixedExpenseRecord) Validate() error {
 		(*r.RepeatUnit == "day" || *r.RepeatUnit == "week" || *r.RepeatUnit == "month") &&
 		isDate(*r.RepeatFrom)
 	return valid(isID(r.PeriodID) && strings.TrimSpace(r.Name) != "" && r.Amount >= 0 && r.Position >= 0 &&
-		(once || repeats))
+		(once || repeats) && (r.Icon == nil || *r.Icon != ""))
 }
 
 // Table implements SyncRecord.

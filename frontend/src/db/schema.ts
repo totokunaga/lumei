@@ -94,6 +94,8 @@ export const fixedExpenses = sqliteTable('fixed_expenses', {
   repeatEvery: integer('repeat_every'),
   repeatUnit: text('repeat_unit'),
   repeatFrom: text('repeat_from'),
+  /** Its icon, one emoji (BR-INC-02), or null for the default 💰 (`fixedExpenseIcon`). */
+  icon: text('icon'),
 });
 
 /** The saving target of a period (BR-TGT-01): at most one per period, whose ID derives from the period's. */

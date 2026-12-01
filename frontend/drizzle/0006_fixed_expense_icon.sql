@@ -1,0 +1,1 @@
+ALTER TABLE `fixed_expenses` ADD `icon` text;

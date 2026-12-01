@@ -110,6 +110,14 @@ export default function RootLayout() {
             <Stack.Screen name="income/[id]" options={{ presentation: 'modal' }} />
             <Stack.Screen name="period/[id]/income" options={{ presentation: 'modal' }} />
             <Stack.Screen name="period/[id]/fixed-expenses" options={{ presentation: 'modal' }} />
+            <Stack.Screen
+              name="period/[id]/fixed-expense/new"
+              options={{ presentation: 'modal' }}
+            />
+            <Stack.Screen
+              name="period/[id]/fixed-expense/[itemId]"
+              options={{ presentation: 'modal' }}
+            />
             <Stack.Screen name="period/[id]/target" options={{ presentation: 'modal' }} />
             <Stack.Screen name="period/[id]/summary" options={{ presentation: 'modal' }} />
             <Stack.Screen name="category/new" options={{ presentation: 'modal' }} />

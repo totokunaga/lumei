@@ -43,6 +43,13 @@
       "when": 1796030757162,
       "tag": "0005_fixed_expense_repeat",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796111563448,
+      "tag": "0006_fixed_expense_icon",
+      "breakpoints": true
     }
   ]
 }

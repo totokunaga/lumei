@@ -46,4 +46,10 @@ export interface FixedExpenseRow {
    * @nullable
    */
   repeat_from?: string | null;
+  /**
+   * Its icon, one emoji, never empty (BR-INC-02). Null shows the default 💰.
+   * Older app versions leave it out.
+   * @nullable
+   */
+  icon?: string | null;
 }
