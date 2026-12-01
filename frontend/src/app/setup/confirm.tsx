@@ -10,6 +10,7 @@ import { SetupStep } from '@/components/setup-step';
 import { localToday } from '@/domain/date';
 import { formatMoney, type Minor } from '@/domain/money';
 import { formatPeriodLabel, periodContaining } from '@/domain/period';
+import { fixedExpensesTotal } from '@/domain/repeat';
 import { currentLanguage } from '@/i18n';
 import { useDraftBudget } from '@/setup/budget';
 import { useSetupDraft } from '@/setup/draft';
@@ -37,6 +38,9 @@ export default function ConfirmStep() {
   const currency = draft.currency ?? 'USD';
   const money = (amount: Minor) => formatMoney(amount, currency, i18n.language);
   const sum = (items: { amount: Minor }[]) => items.reduce((total, item) => total + item.amount, 0);
+  const period = periodContaining(localToday(), draft.periodStartDay);
+  // Each fixed expense as often as it is charged in the first period (BR-CALC-11).
+  const fixedTotal = fixedExpensesTotal(period, draft.fixedExpenses);
 
   // `amount` is set for the rows showing one, which count to a changed amount
   // on coming back from editing it; `value` is what the row says when settled.
@@ -54,11 +58,7 @@ export default function ConfirmStep() {
     {
       step: '/setup/start-day',
       label: t('setup.confirm.period'),
-      value: formatPeriodLabel(
-        periodContaining(localToday(), draft.periodStartDay),
-        t,
-        i18n.language,
-      ),
+      value: formatPeriodLabel(period, t, i18n.language),
     },
     {
       step: '/setup/income',
@@ -69,11 +69,8 @@ export default function ConfirmStep() {
     {
       step: '/setup/fixed-expenses',
       label: t('setup.confirm.fixedExpenses'),
-      value:
-        draft.fixedExpenses.length > 0
-          ? money(sum(draft.fixedExpenses))
-          : t('setup.confirm.notSet'),
-      amount: draft.fixedExpenses.length > 0 ? sum(draft.fixedExpenses) : undefined,
+      value: draft.fixedExpenses.length > 0 ? money(fixedTotal) : t('setup.confirm.notSet'),
+      amount: draft.fixedExpenses.length > 0 ? fixedTotal : undefined,
     },
     {
       step: '/setup/target',

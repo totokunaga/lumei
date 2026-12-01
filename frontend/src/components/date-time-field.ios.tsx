@@ -5,10 +5,17 @@ import type { DateTimeFieldProps } from './date-time-field.types';
 
 /**
  * Renders a native SwiftUI date and time picker in its compact style: the
- * date and the time as two buttons, each opening a system picker limited to
- * `min` and `max`.
+ * date and the time as two buttons, or only the date in `'date'` mode, each
+ * opening a system picker limited to `min` and `max`.
  */
-export function DateTimeField({ label, value, onChange, min, max }: DateTimeFieldProps) {
+export function DateTimeField({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  mode = 'dateTime',
+}: DateTimeFieldProps) {
   return (
     <Host matchContents>
       <DatePicker
@@ -16,7 +23,7 @@ export function DateTimeField({ label, value, onChange, min, max }: DateTimeFiel
         modifiers={[labelsHidden()]}
         selection={new Date(value)}
         range={{ start: min, end: max }}
-        displayedComponents={['date', 'hourAndMinute']}
+        displayedComponents={mode === 'date' ? ['date'] : ['date', 'hourAndMinute']}
         onDateChange={(date) => onChange(date.getTime())}
       />
     </Host>

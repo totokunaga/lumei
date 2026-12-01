@@ -88,12 +88,12 @@ describe('buildSetupRecords (BR-ACC-06)', () => {
       },
     },
     {
-      name: 'the trimmed items of the period, in order (BR-INC-01, BR-INC-02)',
+      name: 'the trimmed items of the period, in order, with their repeats (BR-INC-01, BR-INC-02, BR-INC-07)',
       choices: {
         incomes: [{ name: ' Salary ', amount: 640_808 }],
         fixedExpenses: [
-          { name: 'House Rent', amount: 0, note: ' Originally ¥50,000 ' },
-          { name: 'Netflix', amount: 1_490, note: '  ' },
+          { name: 'House Rent', amount: 0, note: ' Originally ¥50,000 ', repeat: null },
+          { name: 'Netflix', amount: 1_490, note: '  ', repeat: { every: 1, unit: 'month', from: '2026-10-15' } },
         ],
       },
       expected: {
@@ -108,6 +108,9 @@ describe('buildSetupRecords (BR-ACC-06)', () => {
             amount: 0,
             note: 'Originally ¥50,000',
             position: 0,
+            repeatEvery: null,
+            repeatUnit: null,
+            repeatFrom: null,
           },
           {
             id: 'new-3',
@@ -116,6 +119,9 @@ describe('buildSetupRecords (BR-ACC-06)', () => {
             amount: 1_490,
             note: null,
             position: 1,
+            repeatEvery: 1,
+            repeatUnit: 'month',
+            repeatFrom: '2026-10-15',
           },
         ],
       },

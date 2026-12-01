@@ -63,6 +63,27 @@ func (e ExtraIncomeRowTable) Valid() bool {
 	}
 }
 
+// Defines values for FixedExpenseRowRepeatUnit.
+const (
+	Day   FixedExpenseRowRepeatUnit = "day"
+	Month FixedExpenseRowRepeatUnit = "month"
+	Week  FixedExpenseRowRepeatUnit = "week"
+)
+
+// Valid indicates whether the value is a known member of the FixedExpenseRowRepeatUnit enum.
+func (e FixedExpenseRowRepeatUnit) Valid() bool {
+	switch e {
+	case Day:
+		return true
+	case Month:
+		return true
+	case Week:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FixedExpenseRowTable.
 const (
 	FixedExpenses FixedExpenseRowTable = "fixed_expenses"
@@ -368,12 +389,26 @@ type FixedExpenseRow struct {
 	PeriodId string  `json:"period_id"`
 
 	// Position Display order in the period, from 0.
-	Position int32                `json:"position"`
-	Table    FixedExpenseRowTable `json:"table"`
+	Position int32 `json:"position"`
+
+	// RepeatEvery How many `repeat_unit`s apart its charges are, 1 to 99 (BR-INC-07). The
+	// three `repeat_` fields are all set, or all null for a fixed expense
+	// charged once in each period. Older app versions leave them out.
+	RepeatEvery *int32 `json:"repeat_every,omitempty"`
+
+	// RepeatFrom The date of the first charge, `YYYY-MM-DD` (BR-INC-07).
+	RepeatFrom *string `json:"repeat_from,omitempty"`
+
+	// RepeatUnit The unit of `repeat_every` (BR-INC-07).
+	RepeatUnit *FixedExpenseRowRepeatUnit `json:"repeat_unit,omitempty"`
+	Table      FixedExpenseRowTable       `json:"table"`
 
 	// UpdatedAt When the user made the change, by the device's clock (BR-OFF-05).
 	UpdatedAt int64 `json:"updated_at"`
 }
+
+// FixedExpenseRowRepeatUnit The unit of `repeat_every` (BR-INC-07).
+type FixedExpenseRowRepeatUnit string
 
 // FixedExpenseRowTable defines model for FixedExpenseRow.Table.
 type FixedExpenseRowTable string

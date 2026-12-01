@@ -43,7 +43,7 @@ describe('RootLayout (BR-ACC-03, BR-ACC-06)', () => {
       name: 'home for an account that has finished setup',
       session: true,
       setup: true,
-      expected: { path: '/', text: 'Remaining today' },
+      expected: { path: '/', text: 'Today' },
     },
   ])('opens $name', async ({ session, setup, expected }) => {
     if (session) {

@@ -66,7 +66,7 @@ export default function PeriodTargetScreen() {
   const budget = spendingBudget({
     period: items.period,
     income: items.incomes.map((item) => item.amount),
-    fixedExpenses: items.fixedExpenses.map((item) => item.amount),
+    fixedExpenses: items.fixedExpenses,
     savingTarget: typed ?? 0,
     expenses: [],
   });

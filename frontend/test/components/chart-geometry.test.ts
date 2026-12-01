@@ -5,7 +5,7 @@ import { type PeriodRecords, progressChart } from '@/domain/calculations';
 const records: PeriodRecords = {
   period: { start: '2026-11-01', end: '2026-11-04' },
   income: [20_000],
-  fixedExpenses: [5_000],
+  fixedExpenses: [{ amount: 5_000, repeat: null }],
   savingTarget: 5_000,
   expenses: [
     { date: '2026-11-01', amount: 1_000, isBigPurchase: false },

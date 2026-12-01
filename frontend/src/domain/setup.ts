@@ -5,6 +5,7 @@ import type { BigPurchaseSpread } from './calculations';
 import type { IsoDate } from './date';
 import { type CurrencyCode, isCurrencyCode, type Minor } from './money';
 import { periodContaining, type Period, type StartDay } from './period';
+import { type Repeat, type RepeatColumns, repeatColumns } from './repeat';
 
 /** The languages default category names come in (BR-CAT-07). */
 export type CategoryLanguage = 'en' | 'ja' | 'fr';
@@ -27,12 +28,14 @@ export interface IncomeDraft {
   amount: Minor;
 }
 
-/** A fixed expense item entered at setup (BR-INC-02). */
+/** A fixed expense item entered at setup (BR-INC-02, BR-INC-07). */
 export interface FixedExpenseDraft {
   name: string;
   amount: Minor;
   /** Null when the user left it empty. */
   note: string | null;
+  /** Null for once in each period. */
+  repeat: Repeat | null;
 }
 
 /** What the user chose during setup. Skipped steps keep their defaults (BR-ACC-06). */
@@ -59,14 +62,14 @@ export interface SetupRecords {
   categories: { id: string; name: string; emoji: string; position: number }[];
   period: { id: string; startDate: IsoDate; endDate: IsoDate };
   incomes: { id: string; periodId: string; name: string; amount: Minor; position: number }[];
-  fixedExpenses: {
+  fixedExpenses: ({
     id: string;
     periodId: string;
     name: string;
     amount: Minor;
     note: string | null;
     position: number;
-  }[];
+  } & RepeatColumns)[];
   /** Null when the target step was skipped. */
   savingTarget: { id: string; periodId: string; amount: Minor } | null;
 }
@@ -125,8 +128,8 @@ export const suggestCurrency = (
  * Turns the user's setup choices into the account's first records: the
  * settings, the chosen region's default categories named in the app language
  * (BR-CAT-01, BR-CAT-06), the period containing today (BR-PER-01, BR-PER-02),
- * and its income, fixed expenses, and saving target (BR-INC-01, BR-INC-02,
- * BR-TGT-01). The settings, categories, period, and target get IDs derived
+ * and its income, fixed expenses with their repeats, and saving target
+ * (BR-INC-01, BR-INC-02, BR-INC-07, BR-TGT-01). The settings, categories, period, and target get IDs derived
  * from the user and their content, so a second device setting up the same
  * account at the same time creates the same records rather than duplicates
  * (see docs/architecture/offline-sync.md). Names and notes are trimmed, and an
@@ -178,6 +181,7 @@ export const buildSetupRecords = (
       amount: item.amount,
       note: item.note?.trim() || null,
       position,
+      ...repeatColumns(item.repeat),
     })),
     savingTarget:
       choices.savingTarget === null

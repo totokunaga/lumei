@@ -56,6 +56,7 @@
     "showCard": "Afficher : {{card}}",
     "thisWeek": "Cette semaine",
     "thisPeriod": "Cette période",
+    "cardDays": " ({{days}})",
     "remainingWeek_one": "Reste cette semaine ({{count}} jour)",
     "remainingWeek_other": "Reste cette semaine ({{count}} jours)",
     "remainingPeriod_one": "Reste sur la période ({{count}} jour)",
@@ -195,7 +196,28 @@
       "reorder": "Réorganiser",
       "reorderDone": "Terminé",
       "reorderHint": "Faites glisser ≡ pour changer l'ordre.",
-      "unnamed": "Élément sans nom"
+      "unnamed": "Élément sans nom",
+      "repeat": {
+        "label": "Répétition",
+        "once": "Une fois par période",
+        "day": "Tous les jours",
+        "week": "Toutes les semaines",
+        "month": "Tous les mois",
+        "every": "Intervalle",
+        "interval": "Intervalle de répétition",
+        "unit": {
+          "day_one": "jour",
+          "day_other": "jours",
+          "week_one": "semaine",
+          "week_other": "semaines",
+          "month_one": "mois",
+          "month_other": "mois"
+        },
+        "from": "Premier prélèvement",
+        "charges_one": "Une fois sur cette période : {{amount}}",
+        "charges_other": "{{count}} fois sur cette période : {{amount}}",
+        "none": "Aucun prélèvement sur cette période"
+      }
     },
     "income": {
       "title": "Vos revenus",
@@ -232,7 +254,8 @@
     },
     "errors": {
       "nameRequired": "Saisissez un nom.",
-      "invalidAmount": "Saisissez un montant comme {{example}}."
+      "invalidAmount": "Saisissez un montant comme {{example}}.",
+      "invalidRepeatEvery": "Saisissez un nombre entier de 1 à 99."
     }
   },
   "currencies": {

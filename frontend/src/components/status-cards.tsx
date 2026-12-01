@@ -24,7 +24,11 @@ export function TodayCard({ status, money }: { status: TodayStatus; money: Money
     <StatusCard
       hero={
         periodOver
-          ? { label: t('home.periodOver'), value: -status.periodOverspend }
+          ? {
+              label: t('home.periodOver'),
+              caption: t('home.periodOver'),
+              value: -status.periodOverspend,
+            }
           : { label: t('home.remainingToday'), value: status.remainingToday ?? 0 }
       }
       heroKey={periodOver ? 'periodOver' : 'remaining'}
@@ -65,7 +69,11 @@ export function WeekCard({
     <StatusCard
       hero={
         periodOver
-          ? { label: t('home.periodOver'), value: -status.periodOverspend }
+          ? {
+              label: t('home.periodOver'),
+              caption: t('home.periodOver'),
+              value: -status.periodOverspend,
+            }
           : {
               label: t('home.remainingWeek', { count: status.daysLeft }),
               value: status.remaining ?? 0,

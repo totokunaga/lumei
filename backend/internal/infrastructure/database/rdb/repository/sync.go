@@ -110,16 +110,21 @@ type fixedExpenseModel struct {
 	bun.BaseModel `bun:"table:fixed_expenses"`
 	syncBase
 
-	PeriodID string  `bun:"period_id"`
-	Name     string  `bun:"name"`
-	Amount   int64   `bun:"amount"`
-	Note     *string `bun:"note"`
-	Position int     `bun:"position"`
+	PeriodID    string  `bun:"period_id"`
+	Name        string  `bun:"name"`
+	Amount      int64   `bun:"amount"`
+	Note        *string `bun:"note"`
+	Position    int     `bun:"position"`
+	RepeatEvery *int    `bun:"repeat_every"`
+	RepeatUnit  *string `bun:"repeat_unit"`
+	// RepeatFrom is a date column, or null.
+	RepeatFrom *time.Time `bun:"repeat_from,type:date"`
 }
 
 func (m *fixedExpenseModel) record() application.SyncRecord {
 	return application.FixedExpenseRecord{
 		PeriodID: m.PeriodID, Name: m.Name, Amount: m.Amount, Note: m.Note, Position: m.Position,
+		RepeatEvery: m.RepeatEvery, RepeatUnit: m.RepeatUnit, RepeatFrom: formatOptionalDate(m.RepeatFrom),
 	}
 }
 
@@ -236,9 +241,14 @@ func toModel(row application.SyncRow, userID uuid.UUID, seq int64) (syncModel, e
 			syncBase: base, PeriodID: r.PeriodID, Name: r.Name, Amount: r.Amount, Position: r.Position,
 		}, nil
 	case application.FixedExpenseRecord:
+		repeatFrom, err := parseOptionalDate(r.RepeatFrom)
+		if err != nil {
+			return nil, err
+		}
 		return &fixedExpenseModel{
 			syncBase: base, PeriodID: r.PeriodID, Name: r.Name, Amount: r.Amount, Note: r.Note,
-			Position: r.Position,
+			Position: r.Position, RepeatEvery: r.RepeatEvery, RepeatUnit: r.RepeatUnit,
+			RepeatFrom: repeatFrom,
 		}, nil
 	case application.SavingTargetRecord:
 		return &savingTargetModel{syncBase: base, PeriodID: r.PeriodID, Amount: r.Amount}, nil

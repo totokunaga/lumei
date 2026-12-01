@@ -34,7 +34,7 @@ jest.mock('@shopify/react-native-skia', () => {
 const records = (today: number): PeriodRecords => ({
   period: { start: '2026-11-01', end: '2026-11-10' },
   income: [200_000],
-  fixedExpenses: [50_000],
+  fixedExpenses: [{ amount: 50_000, repeat: null }],
   savingTarget: 50_000,
   expenses: [
     { date: '2026-11-02', amount: 5_000, isBigPurchase: false },

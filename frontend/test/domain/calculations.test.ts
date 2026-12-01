@@ -23,7 +23,7 @@ const expense = (date: string, amount: number, isBigPurchase = false): Expense =
 const workedExample: PeriodRecords = {
   period: { start: '2026-10-25', end: '2026-11-24' },
   income: [640_808],
-  fixedExpenses: [50_000, 15_000, 5_577],
+  fixedExpenses: [50_000, 15_000, 5_577].map((amount) => ({ amount, repeat: null })),
   savingTarget: 400_000,
   expenses: [
     expense('2026-10-25', 3_000),
@@ -40,7 +40,7 @@ const today = '2026-10-29';
 const usd = (expenses: Expense[]): PeriodRecords => ({
   period: { start: '2026-11-01', end: '2026-11-10' },
   income: [20_000],
-  fixedExpenses: [5_000],
+  fixedExpenses: [{ amount: 5_000, repeat: null }],
   savingTarget: 5_000,
   expenses,
 });
@@ -64,9 +64,23 @@ describe('daysLeft (BR-CALC-01)', () => {
   });
 });
 
-describe('spendingBudget (BR-CALC-02)', () => {
-  it('subtracts fixed expenses and the target from income', () => {
-    expect(spendingBudget(workedExample)).toBe(170_231);
+describe('spendingBudget (BR-CALC-02, BR-CALC-11)', () => {
+  it.each([
+    { name: 'fixed expenses and the target from income', extra: [], expected: 170_231 },
+    {
+      name: 'a weekly ¥500 for each of its 5 charges, Oct 27 to Nov 24',
+      extra: [{ amount: 500, repeat: { every: 1, unit: 'week', from: '2026-10-27' } } as const],
+      expected: 167_731,
+    },
+    {
+      name: 'nothing for a charge every 2 months the period skips, Oct 1 and Dec 1',
+      extra: [{ amount: 1_200, repeat: { every: 2, unit: 'month', from: '2026-10-01' } } as const],
+      expected: 170_231,
+    },
+  ])('subtracts $name', ({ extra, expected }) => {
+    const records = { ...workedExample, fixedExpenses: [...workedExample.fixedExpenses, ...extra] };
+
+    expect(spendingBudget(records)).toBe(expected);
   });
 });
 

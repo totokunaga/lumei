@@ -119,10 +119,19 @@ func fromSyncRow(row generated.SyncRow) (application.SyncRow, error) {
 			},
 		}, nil
 	case generated.FixedExpenseRow:
+		var every *int
+		if v.RepeatEvery != nil {
+			every = new(int(*v.RepeatEvery))
+		}
+		var unit *string
+		if v.RepeatUnit != nil {
+			unit = new(string(*v.RepeatUnit))
+		}
 		return application.SyncRow{
 			ID: v.Id, UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt,
 			Record: application.FixedExpenseRecord{
 				PeriodID: v.PeriodId, Name: v.Name, Amount: v.Amount, Note: v.Note, Position: int(v.Position),
+				RepeatEvery: every, RepeatUnit: unit, RepeatFrom: v.RepeatFrom,
 			},
 		}, nil
 	case generated.SavingTargetRow:
@@ -189,10 +198,19 @@ func toSyncRow(row application.SyncRow) (generated.SyncRow, error) {
 			Position: int32(r.Position), //nolint:gosec // a list index
 		})
 	case application.FixedExpenseRecord:
+		var every *int32
+		if r.RepeatEvery != nil {
+			every = new(int32(*r.RepeatEvery)) //nolint:gosec // 1 to 99
+		}
+		var unit *generated.FixedExpenseRowRepeatUnit
+		if r.RepeatUnit != nil {
+			unit = new(generated.FixedExpenseRowRepeatUnit(*r.RepeatUnit))
+		}
 		err = out.FromFixedExpenseRow(generated.FixedExpenseRow{
 			Id: row.ID, UpdatedAt: row.UpdatedAt, DeletedAt: row.DeletedAt,
 			PeriodId: r.PeriodID, Name: r.Name, Amount: r.Amount, Note: r.Note,
-			Position: int32(r.Position), //nolint:gosec // a list index
+			Position:    int32(r.Position), //nolint:gosec // a list index
+			RepeatEvery: every, RepeatUnit: unit, RepeatFrom: r.RepeatFrom,
 		})
 	case application.SavingTargetRecord:
 		err = out.FromSavingTargetRow(generated.SavingTargetRow{

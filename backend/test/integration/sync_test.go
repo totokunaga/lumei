@@ -180,6 +180,8 @@ func TestPushChanges(t *testing.T) {
 	period := newRowID()
 	// No case stores this expense as is. Every case that stores it changes its ID first.
 	expense, _, _ := expenseVersions()
+	// A new fixed expense charged every 2 weeks, with an ID no other row has (BR-INC-07).
+	repeating := func() syncRow { return repeatingFixedExpenseSyncRow(newRowID(), period, syncBaseTime) }
 
 	// Each of these rows fails one validation rule. The API rejects each one
 	// as invalid_row and never stores it.
@@ -202,6 +204,15 @@ func TestPushChanges(t *testing.T) {
 		incomeSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"name": ""}),
 		incomeSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"amount": -1}),
 		fixedExpenseSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"period_id": ""}),
+		// A repeat has all three fields or none (BR-INC-07).
+		repeating().with(syncRow{"repeat_every": nil}),
+		repeating().with(syncRow{"repeat_unit": nil}),
+		repeating().with(syncRow{"repeat_from": nil}),
+		repeating().with(syncRow{"repeat_unit": "fortnight"}),
+		repeating().with(syncRow{"repeat_every": 0}),
+		repeating().with(syncRow{"repeat_every": 100}),
+		repeating().with(syncRow{"repeat_from": "2026-02-30"}),
+		repeating().with(syncRow{"repeat_from": "Nov 3"}),
 		savingTargetSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"amount": -1}),
 		extraIncomeSyncRow(newRowID(), syncBaseTime).with(syncRow{"amount": 0}), // BR-EXP-08
 		extraIncomeSyncRow(newRowID(), syncBaseTime).with(syncRow{"date": "2026-11-31"}),
@@ -306,6 +317,25 @@ func TestPushChanges(t *testing.T) {
 				expense, edited, _ := expenseVersions()
 				return nil, []syncRow{expense, edited, expense}
 			}, "applied", "applied", "superseded"),
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name: "200 applies a fixed expense repeating every 1 to 99 days, weeks, or months (BR-INC-07)",
+			prepare: pushThen(func() ([][]syncRow, []syncRow) {
+				noRepeat := fixedExpenseSyncRow(newRowID(), period, syncBaseTime)
+				noRepeat["repeat_every"], noRepeat["repeat_unit"], noRepeat["repeat_from"] = nil, nil, nil
+				return nil, []syncRow{
+					repeating().with(syncRow{"repeat_every": 1, "repeat_unit": "day"}),
+					repeating(),
+					repeating().with(syncRow{
+						"repeat_every": 99, "repeat_unit": "month", "repeat_from": "2026-01-31",
+					}),
+					// The repeat fields sent as null, as this app version does without a repeat.
+					noRepeat,
+					// The repeat fields left out, as older app versions do.
+					fixedExpenseSyncRow(newRowID(), period, syncBaseTime),
+				}
+			}, "applied", "applied", "applied", "applied", "applied"),
 			expectedStatus: http.StatusOK,
 		},
 		{
@@ -525,6 +555,29 @@ func TestPullChanges(t *testing.T) {
 				push(t, ts, session.AccessToken, edited) // superseded, so no new change
 				return pullReq(session.AccessToken, cursor), assertBody(pulled{
 					Rows: normalized(t, edited, deleted), Cursor: 4,
+				})
+			},
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name: "200 returns a fixed expense's repeat as pushed, until an edit removes it (BR-INC-07)",
+			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
+				t.Helper()
+
+				session := newGoogleSession(t, ts)
+				period := newRowID()
+				repeating := repeatingFixedExpenseSyncRow(newRowID(), period, syncBaseTime)
+				once := fixedExpenseSyncRow(newRowID(), period, syncBaseTime)
+				stopping := repeatingFixedExpenseSyncRow(newRowID(), period, syncBaseTime)
+				push(t, ts, session.AccessToken, repeating, once, stopping)
+
+				edit := stopping.with(syncRow{"updated_at": syncBaseTime + 1})
+				edit["repeat_every"], edit["repeat_unit"], edit["repeat_from"] = nil, nil, nil
+				push(t, ts, session.AccessToken, edit)
+				// A pulled row without a repeat leaves the repeat fields out.
+				stopped := edit.with(syncRow{"repeat_every": nil, "repeat_unit": nil, "repeat_from": nil})
+				return pullReq(session.AccessToken, 0), assertBody(pulled{
+					Rows: normalized(t, repeating, once, stopped), Cursor: 4,
 				})
 			},
 			expectedStatus: http.StatusOK,

@@ -56,6 +56,7 @@
     "showCard": "{{card}}を表示",
     "thisWeek": "今週",
     "thisPeriod": "今期",
+    "cardDays": "（{{days}}）",
     "remainingWeek_one": "今週の残り（あと{{count}}日）",
     "remainingWeek_other": "今週の残り（あと{{count}}日）",
     "remainingPeriod_one": "今期の残り（あと{{count}}日）",
@@ -195,7 +196,28 @@
       "reorder": "並べ替え",
       "reorderDone": "完了",
       "reorderHint": "≡ をドラッグして並び順を変えられます。",
-      "unnamed": "名前のない項目"
+      "unnamed": "名前のない項目",
+      "repeat": {
+        "label": "繰り返し",
+        "once": "期間ごとに1回",
+        "day": "毎日",
+        "week": "毎週",
+        "month": "毎月",
+        "every": "間隔",
+        "interval": "繰り返しの間隔",
+        "unit": {
+          "day_one": "日ごと",
+          "day_other": "日ごと",
+          "week_one": "週ごと",
+          "week_other": "週ごと",
+          "month_one": "か月ごと",
+          "month_other": "か月ごと"
+        },
+        "from": "初回の支払日",
+        "charges_one": "この期間に1回：{{amount}}",
+        "charges_other": "この期間に{{count}}回：{{amount}}",
+        "none": "この期間は支払いなし"
+      }
     },
     "income": {
       "title": "収入",
@@ -232,7 +254,8 @@
     },
     "errors": {
       "nameRequired": "名前を入力してください。",
-      "invalidAmount": "{{example}} のように金額を入力してください。"
+      "invalidAmount": "{{example}} のように金額を入力してください。",
+      "invalidRepeatEvery": "1から99までの整数を入力してください。"
     }
   },
   "currencies": {

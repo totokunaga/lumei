@@ -98,6 +98,19 @@ model FixedExpenseRow {
 
   /** Display order in the period, from 0. */
   position: int32;
+
+  /**
+   * How many `repeat_unit`s apart its charges are, 1 to 99 (BR-INC-07). The
+   * three `repeat_` fields are all set, or all null for a fixed expense
+   * charged once in each period. Older app versions leave them out.
+   */
+  @example(2) repeat_every?: int32 | null;
+
+  /** The unit of `repeat_every` (BR-INC-07). */
+  repeat_unit?: "day" | "week" | "month" | null;
+
+  /** The date of the first charge, `YYYY-MM-DD` (BR-INC-07). */
+  @example("2026-11-03") repeat_from?: string | null;
 }
 
 /** The saving target of a period (BR-TGT-01). */

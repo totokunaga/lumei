@@ -105,6 +105,8 @@ describe('Setup (BR-ACC-06)', () => {
     await press('Add a fixed expense');
     await type('Name', 'Netflix', 1);
     await type('Amount', '0', 1);
+    // Every row has its own repeat picker (BR-INC-07).
+    await fireEvent.press(screen.getAllByText('Daily')[1]);
     expect(screen.getByText('Total ¥120,000')).toBeOnTheScreen();
     await press('Continue');
 
@@ -136,8 +138,9 @@ describe('Setup (BR-ACC-06)', () => {
     expect(rows(periods)).toMatchObject([{ startDate: period.start, endDate: period.end }]);
     expect(rows(incomes)).toMatchObject([{ name: 'Salary', amount: 640_808, position: 0 }]);
     expect(rows(fixedExpenses)).toMatchObject([
-      { name: 'House Rent', amount: 120_000, note: 'Originally ¥150,000', position: 0 },
-      { name: 'Netflix', amount: 0, note: null, position: 1 },
+      { name: 'House Rent', amount: 120_000, note: 'Originally ¥150,000', position: 0, repeatEvery: null, repeatUnit: null, repeatFrom: null },
+      // A repeat's first charge starts as today, which the first period contains.
+      { name: 'Netflix', amount: 0, note: null, position: 1, repeatEvery: 1, repeatUnit: 'day', repeatFrom: localToday() },
     ]);
     expect(rows(savingTargets)).toMatchObject([{ amount: 100_000 }]);
     // The Japan set's categories, in order, named in English (BR-CAT-01, BR-CAT-06).

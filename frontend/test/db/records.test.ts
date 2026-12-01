@@ -51,6 +51,7 @@ import {
   settings,
 } from '@/db/schema';
 import { addDays } from '@/domain/date';
+import type { Repeat } from '@/domain/repeat';
 import { buildSetupRecords, type SetupChoices } from '@/domain/setup';
 
 import { japanSet } from '../helpers/category-sets';
@@ -60,7 +61,7 @@ const choices: SetupChoices = {
   currency: 'JPY',
   periodStartDay: 25,
   incomes: [{ name: 'Salary', amount: 640_808 }],
-  fixedExpenses: [{ name: 'House Rent', amount: 120_000, note: null }],
+  fixedExpenses: [{ name: 'House Rent', amount: 120_000, note: null, repeat: null }],
   savingTarget: 100_000,
 };
 
@@ -111,7 +112,7 @@ describe('readPeriodRecords (BR-CALC-01)', () => {
       expected: {
         period: { start: '2026-10-25', end: '2026-11-24' },
         income: [640_808],
-        fixedExpenses: [120_000],
+        fixedExpenses: [{ amount: 120_000, repeat: null }],
         savingTarget: 100_000,
         expenses: [],
         extraIncome: [],
@@ -272,7 +273,7 @@ describe('ensureCurrentPeriod (BR-PER-03)', () => {
     expect(readPeriodRecords(db, '2026-11-25')).toEqual({
       period: { start: '2026-11-25', end: '2026-12-24' },
       income: [640_808],
-      fixedExpenses: [120_000],
+      fixedExpenses: [{ amount: 120_000, repeat: null }],
       savingTarget: 100_000,
       expenses: [],
       extraIncome: [],
@@ -499,6 +500,59 @@ describe('saveIncomes and saveFixedExpenses (BR-INC-01 to BR-INC-04)', () => {
 
     expect(readPeriodRecords(db, '2026-10-29')?.income).toEqual([700_000]);
     expect(readPeriodRecords(db, '2026-11-25')?.income).toEqual([0]);
+  });
+});
+
+describe('repeating fixed expenses (BR-INC-07, BR-CALC-11)', () => {
+  const weekly: Repeat = { every: 1, unit: 'week', from: '2026-10-27' };
+  /** Sets up House Rent with `repeat`, synced, and returns it as the editor reads it. */
+  const setUpRent = async (repeat: Repeat | null) => {
+    const db = await saveFinishedSetup({
+      fixedExpenses: [{ name: 'House Rent', amount: 120_000, note: null, repeat }],
+    });
+    db.update(fixedExpenses).set({ pending: false }).run();
+    const period = readPeriodOn(db, '2026-10-29')!;
+    return { db, period, rent: readPeriodItems(db, period.id)!.fixedExpenses[0] };
+  };
+
+  it.each([
+    { name: 'sets a repeat', before: null, after: weekly, localRev: 2, pending: true },
+    { name: 'changes a repeat’s N', before: weekly, after: { ...weekly, every: 2 }, localRev: 2, pending: true },
+    { name: 'clears a repeat', before: weekly, after: null, localRev: 2, pending: true },
+    { name: 'leaves an unchanged repeat alone', before: weekly, after: weekly, localRev: 1, pending: false },
+  ])('$name, and reads it back', async ({ before, after, localRev, pending }) => {
+    const { db, period, rent } = await setUpRent(before);
+
+    saveFixedExpenses(db, period.id, [{ ...rent, repeat: after }], 2_000);
+
+    expect(readPeriodItems(db, period.id)!.fixedExpenses).toEqual([{ ...rent, repeat: after }]);
+    expect(readPeriodRecords(db, '2026-10-29')?.fixedExpenses).toEqual([
+      { amount: 120_000, repeat: after },
+    ]);
+    expect(db.select().from(fixedExpenses).get()).toMatchObject({ localRev, pending });
+  });
+
+  it('copies the repeat into the next period (BR-PER-03)', async () => {
+    const { db } = await setUpRent(weekly);
+
+    ensureCurrentPeriod(db, '2026-11-25', 3_000);
+
+    const november = readPeriodOn(db, '2026-11-25')!;
+    expect(readPeriodItems(db, november.id)!.fixedExpenses[0].repeat).toEqual(weekly);
+    expect(readPeriodRecords(db, '2026-11-25')?.fixedExpenses).toEqual([
+      { amount: 120_000, repeat: weekly },
+    ]);
+  });
+
+  it('reads a stored rule missing a part as no repeat', async () => {
+    const { db, period } = await setUpRent(weekly);
+    // As a row pulled from the API could hold, were it ever to let one through.
+    db.update(fixedExpenses).set({ repeatUnit: null }).run();
+
+    expect(readPeriodItems(db, period.id)!.fixedExpenses[0].repeat).toBeNull();
+    expect(readPeriodRecords(db, '2026-10-29')?.fixedExpenses).toEqual([
+      { amount: 120_000, repeat: null },
+    ]);
   });
 });
 

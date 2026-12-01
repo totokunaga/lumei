@@ -113,6 +113,13 @@ type FixedExpenseRecord struct {
 	Amount   int64
 	Note     *string
 	Position int
+	// RepeatEvery, RepeatUnit, and RepeatFrom are all nil for an item charged
+	// once in each period. Otherwise it is charged on RepeatFrom, a
+	// `YYYY-MM-DD` date, then every RepeatEvery (1 to 99) RepeatUnits after
+	// it, a unit being `day`, `week`, or `month` (BR-INC-07).
+	RepeatEvery *int
+	RepeatUnit  *string
+	RepeatFrom  *string
 }
 
 // SavingTargetRecord is the saving target of a period (BR-TGT-01).
@@ -550,7 +557,14 @@ func (FixedExpenseRecord) Table() SyncTable { return TableFixedExpenses }
 
 // Validate implements SyncRecord.
 func (r FixedExpenseRecord) Validate() error {
-	return valid(isID(r.PeriodID) && strings.TrimSpace(r.Name) != "" && r.Amount >= 0 && r.Position >= 0)
+	// A repeat has all three fields or none (BR-INC-07).
+	once := r.RepeatEvery == nil && r.RepeatUnit == nil && r.RepeatFrom == nil
+	repeats := r.RepeatEvery != nil && r.RepeatUnit != nil && r.RepeatFrom != nil &&
+		*r.RepeatEvery >= 1 && *r.RepeatEvery <= 99 &&
+		(*r.RepeatUnit == "day" || *r.RepeatUnit == "week" || *r.RepeatUnit == "month") &&
+		isDate(*r.RepeatFrom)
+	return valid(isID(r.PeriodID) && strings.TrimSpace(r.Name) != "" && r.Amount >= 0 && r.Position >= 0 &&
+		(once || repeats))
 }
 
 // Table implements SyncRecord.

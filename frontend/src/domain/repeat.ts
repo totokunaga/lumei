@@ -1,0 +1,151 @@
+// Repeating fixed expenses (BR-INC-07): how often one is charged, and what
+// its charges in a period come to (BR-CALC-11).
+import { addDays, dateParts, daysBetween, daysInMonth, type IsoDate, makeDate } from './date';
+import type { Minor } from './money';
+import type { Period } from './period';
+
+/** The units a repeating fixed expense counts its interval in, in the order the editor offers them. */
+export const REPEAT_UNITS = ['day', 'week', 'month'] as const;
+
+/** What a repeating fixed expense counts its interval in (BR-INC-07). */
+export type RepeatUnit = (typeof REPEAT_UNITS)[number];
+
+/** A fixed expense's charges: on `from`, then every `every` units after it (BR-INC-07). */
+export interface Repeat {
+  /** 1 to `REPEAT_EVERY_MAX`. */
+  every: number;
+  unit: RepeatUnit;
+  from: IsoDate;
+}
+
+/** A fixed expense as the calculations need it. `repeat: null` means once in each period. */
+export interface FixedCharge {
+  /** The amount of one charge, in minor units. */
+  amount: Minor;
+  repeat: Repeat | null;
+}
+
+/** The largest N of "every N days, weeks, or months" (BR-INC-07). */
+export const REPEAT_EVERY_MAX = 99;
+
+/**
+ * A repeat as its three database columns store it, all null without one.
+ * Read them with `parseRepeat`: a row pulled from the API is only as valid
+ * as the API made it.
+ */
+export interface RepeatColumns {
+  repeatEvery: number | null;
+  repeatUnit: string | null;
+  repeatFrom: string | null;
+}
+
+/**
+ * Checks whether a text is a date that exists, e.g. not `2026-02-30`.
+ * @returns True for a valid `YYYY-MM-DD` date.
+ */
+const isDate = (text: string): boolean => {
+  try {
+    dateParts(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Reads a repeat from where it is stored or typed: the database's or the
+ * sync API's three columns, or the editor's fields (BR-INC-07).
+ * @param every The N of "every N units"; a whole number from 1 to 99.
+ * @param unit `'day'`, `'week'`, or `'month'`.
+ * @param from The first charge, `YYYY-MM-DD`.
+ * @returns The repeat when all three are valid, or null otherwise: a fixed
+ *   expense charged once in each period.
+ */
+export const parseRepeat = (
+  every: number | null,
+  unit: string | null,
+  from: string | null,
+): Repeat | null =>
+  every !== null &&
+  Number.isInteger(every) &&
+  every >= 1 &&
+  every <= REPEAT_EVERY_MAX &&
+  REPEAT_UNITS.includes(unit as RepeatUnit) &&
+  from !== null &&
+  isDate(from)
+    ? { every, unit: unit as RepeatUnit, from }
+    : null;
+
+/**
+ * Turns a repeat into the three database columns that store it, the inverse
+ * of `parseRepeat`.
+ * @returns The columns, all null for no repeat.
+ */
+export const repeatColumns = (repeat: Repeat | null): RepeatColumns => ({
+  repeatEvery: repeat?.every ?? null,
+  repeatUnit: repeat?.unit ?? null,
+  repeatFrom: repeat?.from ?? null,
+});
+
+/**
+ * Finds the date of a monthly repeat's charge: `months` months after the
+ * first, on its day of the month, or on the month's last day when the month
+ * is shorter, as BR-PER-02 does for start days (BR-CALC-11).
+ * @returns e.g. Feb 28, 2027 for 1 month after Jan 31, 2027.
+ */
+const monthsAfter = (from: IsoDate, months: number): IsoDate => {
+  const { year, month, day } = dateParts(from);
+  const index = year * 12 + (month - 1) + months;
+  const y = Math.floor(index / 12);
+  const m = (index % 12) + 1;
+  return makeDate(y, m, Math.min(day, daysInMonth(y, m)));
+};
+
+/**
+ * Counts a repeat's charges from its first up to a date, without stepping
+ * through them, so a repeat that started long ago costs no more to count.
+ * @returns How many charges fall on or before `date`: 0 before the first.
+ */
+const chargesThrough = ({ every, unit, from }: Repeat, date: IsoDate): number => {
+  if (date < from) {
+    return 0;
+  }
+  if (unit !== 'month') {
+    return Math.floor(daysBetween(from, date) / (every * (unit === 'week' ? 7 : 1))) + 1;
+  }
+  const start = dateParts(from);
+  const end = dateParts(date);
+  const months = (end.year - start.year) * 12 + (end.month - start.month);
+  // The last charge in or before the date's month, then the one before it if it falls after the date.
+  const last = Math.floor(months / every);
+  return monthsAfter(from, last * every) > date ? last : last + 1;
+};
+
+/**
+ * Counts a fixed expense's charges in a period (BR-CALC-11): 1 without a
+ * repeat; with one, the charges on its first date and every N units after it
+ * that fall from the period's start to its end, both included.
+ * @returns e.g. 4 or 5 for a weekly repeat in a 30-day period, depending on
+ *   its first date, and 0 for a period an every-2-months repeat skips or one
+ *   that ends before the first charge.
+ */
+export const chargesIn = (period: Period, repeat: Repeat | null): number =>
+  repeat === null
+    ? 1
+    : chargesThrough(repeat, period.end) - chargesThrough(repeat, addDays(period.start, -1));
+
+/**
+ * Works out what a fixed expense costs in a period (BR-CALC-11).
+ * @returns Its amount times its charges in the period, in minor units, e.g.
+ *   ¥2,000 for ¥500 a week in a period with 4 of its charges.
+ */
+export const periodAmount = (period: Period, item: FixedCharge): Minor =>
+  item.amount * chargesIn(period, item.repeat);
+
+/**
+ * Adds up a period's fixed expenses, each at its amount for the period
+ * (BR-CALC-11).
+ * @returns The total in minor units, or 0 without any.
+ */
+export const fixedExpensesTotal = (period: Period, items: readonly FixedCharge[]): Minor =>
+  items.reduce((total, item) => total + periodAmount(period, item), 0);

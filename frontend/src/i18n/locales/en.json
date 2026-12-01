@@ -56,6 +56,7 @@
     "showCard": "Show {{card}}",
     "thisWeek": "This week",
     "thisPeriod": "This period",
+    "cardDays": " ({{days}})",
     "remainingWeek_one": "Remaining this week ({{count}} day)",
     "remainingWeek_other": "Remaining this week ({{count}} days)",
     "remainingPeriod_one": "Remaining this period ({{count}} day)",
@@ -195,7 +196,28 @@
       "reorder": "Reorder",
       "reorderDone": "Done",
       "reorderHint": "Drag ≡ to change the order.",
-      "unnamed": "Unnamed item"
+      "unnamed": "Unnamed item",
+      "repeat": {
+        "label": "Repeats",
+        "once": "Once a period",
+        "day": "Daily",
+        "week": "Weekly",
+        "month": "Monthly",
+        "every": "Every",
+        "interval": "Repeat interval",
+        "unit": {
+          "day_one": "day",
+          "day_other": "days",
+          "week_one": "week",
+          "week_other": "weeks",
+          "month_one": "month",
+          "month_other": "months"
+        },
+        "from": "First charge",
+        "charges_one": "Once this period: {{amount}}",
+        "charges_other": "{{count}} times this period: {{amount}}",
+        "none": "Not charged this period"
+      }
     },
     "income": {
       "title": "Your income",
@@ -232,7 +254,8 @@
     },
     "errors": {
       "nameRequired": "Enter a name.",
-      "invalidAmount": "Enter an amount like {{example}}."
+      "invalidAmount": "Enter an amount like {{example}}.",
+      "invalidRepeatEvery": "Enter a whole number from 1 to 99."
     }
   },
   "currencies": {

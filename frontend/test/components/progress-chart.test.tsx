@@ -10,7 +10,7 @@ import i18n from '@/i18n';
 const records = (spent: number): PeriodRecords => ({
   period: { start: '2026-11-01', end: '2026-11-10' },
   income: [200_000],
-  fixedExpenses: [50_000],
+  fixedExpenses: [{ amount: 50_000, repeat: null }],
   savingTarget: 50_000,
   expenses: [{ date: '2026-11-03', amount: spent, isBigPurchase: false }],
 });

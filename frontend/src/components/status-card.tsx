@@ -40,7 +40,13 @@ const ACCENT = {
 /** Props of `StatusCard`. */
 export interface StatusCardProps {
   /** The most prominent number and its label, e.g. "Remaining this week (4 days)" and ¥20,480. */
-  hero: { label: string; value: Minor };
+  /**
+   * `label` names the number for screen readers, e.g. "Remaining this week (4
+   * days)"; the card's title says it on screen. `caption`, when given, shows
+   * above the number, for a hero the title doesn't describe, e.g. "Over for
+   * this period".
+   */
+  hero: { label: string; value: Minor; caption?: string };
   /**
    * Changes when the hero starts showing another number, e.g. the period's
    * overspend instead of what is left, so it doesn't count from one to the other.
@@ -100,7 +106,9 @@ export function StatusCard({
             })}
             className="gap-1"
           >
-            <Text className={`text-sm font-medium uppercase ${accent}`}>{hero.label}</Text>
+            {hero.caption && (
+              <Text className={`text-sm font-medium uppercase ${accent}`}>{hero.caption}</Text>
+            )}
             <CountingText
               key={heroKey}
               value={hero.value}

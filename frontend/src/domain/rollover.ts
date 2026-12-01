@@ -2,19 +2,21 @@
 import { addDays, type IsoDate } from './date';
 import type { Minor } from './money';
 import { periodContaining, type StartDay } from './period';
+import type { RepeatColumns } from './repeat';
 
 /** A period and the items it holds, as stored but without the sync columns. */
 export interface PeriodRows {
   period: { id: string; startDate: IsoDate; endDate: IsoDate };
   incomes: { id: string; periodId: string; name: string; amount: Minor; position: number }[];
-  fixedExpenses: {
+  /** Each with its repeat's columns (BR-INC-07), copied as they are. */
+  fixedExpenses: ({
     id: string;
     periodId: string;
     name: string;
     amount: Minor;
     note: string | null;
     position: number;
-  }[];
+  } & RepeatColumns)[];
   /** Null when the period has no saving target. */
   savingTarget: { id: string; periodId: string; amount: Minor } | null;
 }
@@ -24,8 +26,8 @@ export interface PeriodRows {
  * containing today (BR-PER-03). Each starts the day after the one before
  * ends, so periods never leave a gap, and ends where the start day says
  * (BR-PER-01, BR-PER-02), or on `nextPeriodEnd` when a start-day change set
- * it (BR-PER-05). Each copies the income, fixed expenses, and saving
- * target of the one before. Every ID derives from what it copies (see
+ * it (BR-PER-05). Each copies the income, fixed expenses with their repeats
+ * (BR-INC-07), and saving target of the one before. Every ID derives from what it copies (see
  * docs/architecture/offline-sync.md), so two devices rolling over offline
  * create the same records.
  * @param latest The latest period the account has, with its items.

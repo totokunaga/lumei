@@ -19,6 +19,7 @@ export * from './expenseRowTable';
 export * from './extraIncomeRow';
 export * from './extraIncomeRowTable';
 export * from './fixedExpenseRow';
+export * from './fixedExpenseRowRepeatUnit';
 export * from './fixedExpenseRowTable';
 export * from './healthCheckEntry';
 export * from './healthCheckEntryDetails';

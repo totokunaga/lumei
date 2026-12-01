@@ -5,6 +5,7 @@
  * API server for Lumei.
  * OpenAPI spec version: 1.0.0
  */
+import type { FixedExpenseRowRepeatUnit } from './fixedExpenseRowRepeatUnit';
 import type { FixedExpenseRowTable } from './fixedExpenseRowTable';
 
 /**
@@ -28,4 +29,21 @@ export interface FixedExpenseRow {
   note: string | null;
   /** Display order in the period, from 0. */
   position: number;
+  /**
+   * How many `repeat_unit`s apart its charges are, 1 to 99 (BR-INC-07). The
+   * three `repeat_` fields are all set, or all null for a fixed expense
+   * charged once in each period. Older app versions leave them out.
+   * @nullable
+   */
+  repeat_every?: number | null;
+  /**
+   * The unit of `repeat_every` (BR-INC-07).
+   * @nullable
+   */
+  repeat_unit?: FixedExpenseRowRepeatUnit;
+  /**
+   * The date of the first charge, `YYYY-MM-DD` (BR-INC-07).
+   * @nullable
+   */
+  repeat_from?: string | null;
 }

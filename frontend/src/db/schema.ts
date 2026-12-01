@@ -77,7 +77,7 @@ export const incomes = sqliteTable('incomes', {
   position: integer('position').notNull(),
 });
 
-/** Fixed expense items of a period (BR-INC-02). Amounts are in minor units. */
+/** Fixed expense items of a period (BR-INC-02, BR-INC-07). Amounts are in minor units, of one charge. */
 export const fixedExpenses = sqliteTable('fixed_expenses', {
   ...syncColumns(),
   periodId: text('period_id').notNull(),
@@ -86,6 +86,14 @@ export const fixedExpenses = sqliteTable('fixed_expenses', {
   note: text('note'),
   /** Display order in the period, from 0. */
   position: integer('position').notNull(),
+  /**
+   * Its repeat (BR-INC-07), all three null for one charged once in each
+   * period: charged on `repeatFrom` (`YYYY-MM-DD`), then every `repeatEvery`
+   * (1–99) `repeatUnit`s (`day`, `week`, or `month`). `parseRepeat` reads them.
+   */
+  repeatEvery: integer('repeat_every'),
+  repeatUnit: text('repeat_unit'),
+  repeatFrom: text('repeat_from'),
 });
 
 /** The saving target of a period (BR-TGT-01): at most one per period, whose ID derives from the period's. */

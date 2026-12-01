@@ -800,12 +800,22 @@ func incomeSyncRow(id, periodID string, updatedAt int64) syncRow {
 	}
 }
 
-// fixedExpenseSyncRow builds a fixed expense row of a period.
+// fixedExpenseSyncRow builds a fixed expense row of a period, charged once in
+// each period. It leaves the repeat fields out, as older app versions do.
 func fixedExpenseSyncRow(id, periodID string, updatedAt int64) syncRow {
 	return syncRow{
 		"table": "fixed_expenses", "id": id, "updated_at": updatedAt, "deleted_at": nil,
 		"period_id": periodID, "name": "Rent", "amount": 85000, "note": "Originally ¥90,000", "position": 0,
 	}
+}
+
+// repeatingFixedExpenseSyncRow builds a fixed expense row of a period charged
+// every 2 weeks from Nov 3 (BR-INC-07).
+func repeatingFixedExpenseSyncRow(id, periodID string, updatedAt int64) syncRow {
+	return fixedExpenseSyncRow(id, periodID, updatedAt).with(syncRow{
+		"name": "Cleaning", "amount": 3000,
+		"repeat_every": 2, "repeat_unit": "week", "repeat_from": "2026-11-03",
+	})
 }
 
 // savingTargetSyncRow builds a saving target row of a period.

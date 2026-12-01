@@ -1,7 +1,7 @@
 import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useCallback, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -46,6 +46,7 @@ import type { IsoDate } from '@/domain/date';
 import { formatDayHeading, groupByDay, todayUse } from '@/domain/expense';
 import { type CurrencyCode, formatMoney, type Minor } from '@/domain/money';
 import { formatPeriodName, inPeriod } from '@/domain/period';
+import { periodAmount } from '@/domain/repeat';
 import {
   ALL_EXPENSES,
   categoryFilter,
@@ -98,6 +99,7 @@ export default function HomeScreen() {
     const current = period !== null && inPeriod(period, today);
     const settings = readSettings(db);
     const expenses = readPeriodExpenses(db, day);
+    const items = period ? readPeriodItems(db, period.id) : null;
     return {
       currency: (settings?.currency ?? 'USD') as CurrencyCode,
       period,
@@ -107,7 +109,11 @@ export default function HomeScreen() {
       expenses,
       spending: spendingByCategory(expenses),
       extraIncome: readPeriodExtraIncome(db, day),
-      items: period ? readPeriodItems(db, period.id) : null,
+      items,
+      // Each at its amount for the period, as often as it is charged in it (BR-INC-07, BR-CALC-11).
+      fixedExpenses: items
+        ? items.fixedExpenses.map((item) => ({ ...item, amount: periodAmount(items.period, item) }))
+        : [],
       status: records && current ? todayStatus(records, today) : null,
       week: records && current ? weekStatus(records, today) : null,
       // A past period's totals as they stood at its end (BR-HIS-01).
@@ -261,17 +267,39 @@ export default function HomeScreen() {
                 {
                   key: 'today',
                   label: t('home.today'),
-                  card: <TodayCard status={data.status} money={money} />,
+                  card: (
+                    <TitledCard title={t('home.today')}>
+                      <TodayCard status={data.status} money={money} />
+                    </TitledCard>
+                  ),
                 },
                 {
                   key: 'week',
                   label: t('home.thisWeek'),
-                  card: <WeekCard status={data.week} period={data.records.period} money={money} />,
+                  card: (
+                    <TitledCard
+                      title={t('home.thisWeek')}
+                      detail={t('home.cardDays', {
+                        days: t('home.daysLeft', { count: data.week.daysLeft }),
+                      })}
+                    >
+                      <WeekCard status={data.week} period={data.records.period} money={money} />
+                    </TitledCard>
+                  ),
                 },
                 {
                   key: 'period',
                   label: t('home.thisPeriod'),
-                  card: <PeriodCard summary={data.summary} money={money} />,
+                  card: (
+                    <TitledCard
+                      title={t('home.thisPeriod')}
+                      detail={t('home.cardDays', {
+                        days: t('home.daysLeft', { count: data.summary.daysLeft }),
+                      })}
+                    >
+                      <PeriodCard summary={data.summary} money={money} />
+                    </TitledCard>
+                  ),
                 },
               ]}
             />
@@ -417,7 +445,7 @@ export default function HomeScreen() {
                 <PlannedItems
                   title={t('home.fixedExpenses')}
                   addLabel={t('home.addFixedExpenses')}
-                  items={data.items?.fixedExpenses ?? []}
+                  items={data.fixedExpenses}
                   money={money}
                   onPress={() => openItems('fixed-expenses')}
                 />
@@ -514,6 +542,42 @@ function PeriodArrow({
 }
 
 /**
+ * Renders a status card under its title, outside the card, e.g. "This week
+ * (4 days left)" (BR-DSH-07), its days left smaller and lighter than its
+ * name. The title swipes with its card; the card fills the rest of the page,
+ * so the cards stay the same height.
+ */
+function TitledCard({
+  title,
+  detail,
+  children,
+}: {
+  title: string;
+  /** Follows the title, e.g. " (4 days left)", with its own spacing and brackets. */
+  detail?: string;
+  children: ReactNode;
+}) {
+  return (
+    <View className="flex-1 gap-2">
+      <Text
+        accessibilityRole="header"
+        numberOfLines={1}
+        // A long title, e.g. French "Cette période (16 jours restants)", shrinks to stay on one line.
+        adjustsFontSizeToFit
+        className="px-1 text-2xl font-bold text-black dark:text-white"
+      >
+        {title}
+        {/* Nested, so it stays on the title's line; smaller than the title, so iOS doesn't clip it. */}
+        {detail && (
+          <Text className="text-base font-medium text-gray-500 dark:text-gray-400">{detail}</Text>
+        )}
+      </Text>
+      {children}
+    </View>
+  );
+}
+
+/**
  * Renders the home screen's title, the period's name (BR-PER-06), as a
  * button with a chevron that opens the period's summary (BR-DSH-03).
  */
@@ -561,7 +625,8 @@ type ListItem =
  * same height for any number of items, naming them on one line, e.g.
  * "Tuition, Netflix, Water, …", with how many there are. It opens their
  * editor (BR-INC-01, BR-INC-02), which lists them in full; screen readers
- * hear every item with its amount. Without items, the card offers to add
+ * hear every item with its amount. Callers pass a fixed expense's amount for
+ * the period (BR-INC-07). Without items, the card offers to add
  * some, e.g. "Add fixed expenses".
  */
 function PlannedItems({

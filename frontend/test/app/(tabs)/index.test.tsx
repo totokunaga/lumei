@@ -142,8 +142,12 @@ describe('HomeScreen', () => {
     expect(messages.filter((message) => message.includes('same key'))).toEqual([]);
     errors.mockRestore();
 
-    // Each hero says how many days are left, today included; Nov 15, 2026 is the week's Sunday.
-    expect(screen.queryByRole('header', { name: /^This week/ })).toBeNull();
+    // Each card's title, above it, says how many days are left, today included;
+    // Nov 15, 2026 is the week's Sunday. Inside the cards, only the overspend has a label.
+    expect(screen.getByRole('header', { name: 'Today' })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'This week (1 day left)' })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'This period (16 days left)' })).toBeOnTheScreen();
+    expect(screen.queryByText('Remaining today')).toBeNull();
     // (150,000 − 3,000 before Monday) × 7 / 22 days from Monday = 46,772.7…; ¥3,000 spent since.
     expectShown('Remaining this week (1 day)', '¥43,772');
     expectShown('Spent this week', '¥3,000');

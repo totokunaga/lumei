@@ -7,6 +7,7 @@ import { addDays, type IsoDate } from '@/domain/date';
 import { expenseDate } from '@/domain/expense';
 import type { Minor } from '@/domain/money';
 import type { Period, StartDay } from '@/domain/period';
+import { parseRepeat, type Repeat, repeatColumns } from '@/domain/repeat';
 import { nextPeriods, type PeriodRows } from '@/domain/rollover';
 import type { SetupRecords } from '@/domain/setup';
 import { type GapChoice, startDayChange } from '@/domain/start-day';
@@ -108,13 +109,8 @@ export const readPeriodRecords = (db: Database, date: string): PeriodRecords | n
   if (!period) {
     return null;
   }
-  const amounts = (table: typeof incomes | typeof fixedExpenses) =>
-    db
-      .select({ amount: table.amount })
-      .from(table)
-      .where(and(eq(table.periodId, period.id), isNull(table.deletedAt)))
-      .all()
-      .map((row) => row.amount);
+  const items = <T extends typeof incomes | typeof fixedExpenses>(table: T) =>
+    and(eq(table.periodId, period.id), isNull(table.deletedAt));
   const target = db
     .select({ amount: savingTargets.amount })
     .from(savingTargets)
@@ -123,8 +119,27 @@ export const readPeriodRecords = (db: Database, date: string): PeriodRecords | n
 
   return {
     period: { start: period.startDate, end: period.endDate },
-    income: amounts(incomes),
-    fixedExpenses: amounts(fixedExpenses),
+    income: db
+      .select({ amount: incomes.amount })
+      .from(incomes)
+      .where(items(incomes))
+      .all()
+      .map((row) => row.amount),
+    // Each with its repeat, which decides how often it counts (BR-CALC-11).
+    fixedExpenses: db
+      .select({
+        amount: fixedExpenses.amount,
+        repeatEvery: fixedExpenses.repeatEvery,
+        repeatUnit: fixedExpenses.repeatUnit,
+        repeatFrom: fixedExpenses.repeatFrom,
+      })
+      .from(fixedExpenses)
+      .where(items(fixedExpenses))
+      .all()
+      .map((row) => ({
+        amount: row.amount,
+        repeat: parseRepeat(row.repeatEvery, row.repeatUnit, row.repeatFrom),
+      })),
     savingTarget: target?.amount ?? 0,
     expenses: db
       .select({
@@ -323,6 +338,9 @@ const readLatestPeriod = (db: Database): PeriodRows | null => {
         amount: fixedExpenses.amount,
         note: fixedExpenses.note,
         position: fixedExpenses.position,
+        repeatEvery: fixedExpenses.repeatEvery,
+        repeatUnit: fixedExpenses.repeatUnit,
+        repeatFrom: fixedExpenses.repeatFrom,
       })
       .from(fixedExpenses)
       .where(items(fixedExpenses))
@@ -498,7 +516,14 @@ export const changeStartDay = (
 export interface PeriodItems {
   period: Period & { id: string };
   incomes: { id: string; name: string; amount: Minor }[];
-  fixedExpenses: { id: string; name: string; amount: Minor; note: string | null }[];
+  /** Each with its repeat (BR-INC-07), null for one charged once in each period. */
+  fixedExpenses: {
+    id: string;
+    name: string;
+    amount: Minor;
+    note: string | null;
+    repeat: Repeat | null;
+  }[];
   /** 0 when the period has no saving target. */
   savingTarget: Minor;
 }
@@ -533,11 +558,18 @@ export const readPeriodItems = (db: Database, periodId: string): PeriodItems | n
         name: fixedExpenses.name,
         amount: fixedExpenses.amount,
         note: fixedExpenses.note,
+        repeatEvery: fixedExpenses.repeatEvery,
+        repeatUnit: fixedExpenses.repeatUnit,
+        repeatFrom: fixedExpenses.repeatFrom,
       })
       .from(fixedExpenses)
       .where(of(fixedExpenses))
       .orderBy(asc(fixedExpenses.position))
-      .all(),
+      .all()
+      .map(({ repeatEvery, repeatUnit, repeatFrom, ...item }) => ({
+        ...item,
+        repeat: parseRepeat(repeatEvery, repeatUnit, repeatFrom),
+      })),
     savingTarget:
       db
         .select({ amount: savingTargets.amount })
@@ -552,12 +584,16 @@ export interface EditedItem {
   id?: string;
   name: string;
   amount: Minor;
+  /** A fixed expense's note (BR-INC-02); incomes have none. */
   note: string | null;
+  /** A fixed expense's repeat (BR-INC-07): null or unset for once in each period. Incomes have none. */
+  repeat?: Repeat | null;
 }
 
 /**
  * Saves a period's list of income or fixed expense items as the user left
- * it, in that order (BR-INC-01 to BR-INC-04). Only that period changes: other
+ * it, in that order (BR-INC-01 to BR-INC-04), fixed expenses with their
+ * notes and repeats (BR-INC-07). Only that period changes: other
  * periods keep their own items, and the next period copies these when it is
  * created (BR-INC-03). An item that didn't change isn't written, a removed
  * one is deleted, and a new one gets a new ID, so sync sends only what
@@ -570,7 +606,7 @@ const saveItems = (
   items: EditedItem[],
   now: number,
 ): void => {
-  const withNote = table === fixedExpenses;
+  const fixed = table === fixedExpenses;
   const existing = new Map(
     db
       .select()
@@ -585,7 +621,8 @@ const saveItems = (
         name: item.name,
         amount: item.amount,
         position,
-        ...(withNote ? { note: item.note } : {}),
+        // Only fixed expenses have a note and a repeat (BR-INC-02, BR-INC-07).
+        ...(fixed ? { note: item.note, ...repeatColumns(item.repeat ?? null) } : {}),
       };
       const stored = item.id ? existing.get(item.id) : undefined;
       if (!stored) {
@@ -595,11 +632,9 @@ const saveItems = (
         return;
       }
       existing.delete(stored.id);
-      const same =
-        stored.name === values.name &&
-        stored.amount === values.amount &&
-        stored.position === position &&
-        (!withNote || ('note' in stored ? stored.note : null) === item.note);
+      const same = Object.entries(values).every(
+        ([column, value]) => (stored as Record<string, unknown>)[column] === value,
+      );
       if (!same) {
         tx.update(table)
           .set({ ...values, ...changed(table, now) })
@@ -626,7 +661,8 @@ export const saveIncomes = (db: Database, periodId: string, items: EditedItem[],
   saveItems(db, incomes, periodId, items, now);
 
 /**
- * Saves a period's fixed expense items (BR-INC-02 to BR-INC-04).
+ * Saves a period's fixed expense items, each with its note and repeat
+ * (BR-INC-02 to BR-INC-04, BR-INC-07).
  * @param now When the user saved them, in milliseconds since the epoch.
  * @throws If a write fails; nothing is saved then.
  */
