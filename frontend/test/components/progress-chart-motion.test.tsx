@@ -33,7 +33,7 @@ jest.mock('@shopify/react-native-skia', () => {
 // A yen period of 10 days; on Nov 3, today's spending goes from ¥1,000 to ¥20,000.
 const records = (today: number): PeriodRecords => ({
   period: { start: '2026-11-01', end: '2026-11-10' },
-  income: [200_000],
+  income: [{ amount: 200_000, repeat: null }],
   fixedExpenses: [{ amount: 50_000, repeat: null }],
   savingTarget: 50_000,
   expenses: [

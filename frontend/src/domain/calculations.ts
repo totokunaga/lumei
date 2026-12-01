@@ -5,7 +5,7 @@ import { addDays, daysBetween, type IsoDate, toUtcDate } from '@/domain/date';
 import { Fraction } from '@/domain/fraction';
 import type { Minor } from '@/domain/money';
 import { inPeriod, periodDays, type Period } from '@/domain/period';
-import { type FixedCharge, fixedExpensesTotal } from '@/domain/repeat';
+import { type PlannedAmount, periodTotal } from '@/domain/repeat';
 
 export interface Expense {
   amount: Minor;
@@ -25,9 +25,10 @@ export type BigPurchaseSpread = 'daysLeft' | 'wholePeriod';
 /** What a period's numbers are calculated from. */
 export interface PeriodRecords {
   period: Period;
-  income: Minor[];
+  /** Planned income, each counted as often as it is paid in `period` (BR-CALC-11). */
+  income: PlannedAmount[];
   /** Each counted as often as it is charged in `period` (BR-CALC-11). */
-  fixedExpenses: FixedCharge[];
+  fixedExpenses: PlannedAmount[];
   savingTarget: Minor;
   /** Expenses dated outside `period` are ignored. */
   expenses: Expense[];
@@ -77,15 +78,16 @@ export const extraIncomeBy = (records: PeriodRecords, asOf?: IsoDate): Minor =>
  * Works out how much the period allows for expenses as of a day
  * (BR-CALC-02): extra income counts from the day it arrives.
  * @param asOf The day; with it omitted, only planned income counts.
- * @returns Planned income + extra income so far − fixed expenses, each as
- *   often as it is charged in the period (BR-CALC-11), − saving target, in
+ * @returns Planned income + extra income so far − fixed expenses, planned
+ *   income and fixed expenses each as often as it is paid or charged in the
+ *   period (BR-CALC-11), − saving target, in
  *   minor units. Negative if the target is more than that
  *   (BR-TGT-03).
  */
 export const spendingBudget = (records: PeriodRecords, asOf?: IsoDate): Minor =>
-  sum(records.income) +
+  periodTotal(records.period, records.income) +
   (asOf === undefined ? 0 : extraIncomeBy(records, asOf)) -
-  fixedExpensesTotal(records.period, records.fixedExpenses) -
+  periodTotal(records.period, records.fixedExpenses) -
   records.savingTarget;
 
 export interface TodayStatus {
@@ -250,15 +252,15 @@ export interface PeriodResult {
  */
 export const periodResult = (records: PeriodRecords): PeriodResult => {
   const saved =
-    sum(records.income) +
+    periodTotal(records.period, records.income) +
     extraIncomeBy(records) -
-    fixedExpensesTotal(records.period, records.fixedExpenses) -
+    periodTotal(records.period, records.fixedExpenses) -
     sum(expensesIn(records).map((e) => e.amount));
   return { saved, targetMet: saved >= records.savingTarget };
 };
 
 export interface PeriodSummary {
-  /** Planned income (BR-INC-01). */
+  /** Every planned income item at its amount for the period (BR-INC-01, BR-CALC-11). */
   income: Minor;
   /** Every fixed expense at its amount for the period (BR-CALC-11). */
   fixedExpenses: Minor;
@@ -287,8 +289,8 @@ export const periodSummary = (records: PeriodRecords, today: IsoDate): PeriodSum
   const budget = spendingBudget(records, today);
   return {
     budget,
-    income: sum(records.income),
-    fixedExpenses: fixedExpensesTotal(records.period, records.fixedExpenses),
+    income: periodTotal(records.period, records.income),
+    fixedExpenses: periodTotal(records.period, records.fixedExpenses),
     savingTarget: records.savingTarget,
     spentToDate,
     budgetLeft: budget - spentToDate,

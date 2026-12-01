@@ -7,21 +7,24 @@ import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { z } from 'zod';
 
-import { database } from '@/db/client';
+import { type Database, database } from '@/db/client';
 import { newId } from '@/db/ids';
 import {
   addFixedExpense,
+  addIncome,
+  type PeriodItemFields,
   readSettings,
-  type StoredFixedExpense,
+  type StoredPeriodItem,
   updateFixedExpense,
+  updateIncome,
 } from '@/db/records';
 import { localToday } from '@/domain/date';
+import { DEFAULT_ITEM_ICON } from '@/domain/emoji';
 import { amountToText, type CurrencyCode, parseAmount } from '@/domain/money';
 import type { Period } from '@/domain/period';
-import { DEFAULT_FIXED_EXPENSE_ICON } from '@/domain/emoji';
 import { defaultFirstCharge } from '@/domain/repeat';
 
-import { deleteFixedExpenseWithUndo } from './delete-expense';
+import { deleteFixedExpenseWithUndo, deletePlannedIncomeWithUndo } from './delete-expense';
 import { EmojiField } from './emoji-field';
 import { ErrorText } from './error-text';
 import { RecordSheet } from './record-sheet';
@@ -34,6 +37,59 @@ import {
   RepeatFields,
 } from './repeat-fields';
 import { TextField } from './text-field';
+
+/**
+ * What differs between the kinds of a period's items the sheet edits: its
+ * texts, what its repeat counts, and how it is saved and deleted.
+ */
+const KINDS = {
+  income: {
+    title: 'plannedIncome.title',
+    editTitle: 'plannedIncome.editTitle',
+    placeholder: 'setup.income.placeholder',
+    invalidAmount: 'plannedIncome.invalidAmount',
+    failed: 'plannedIncome.failed',
+    delete: 'plannedIncome.delete',
+    deleted: 'undo.plannedIncomeDeleted',
+    repeats: 'payments',
+    add: addIncome,
+    update: updateIncome,
+    deleteWithUndo: deletePlannedIncomeWithUndo,
+  },
+  fixedExpense: {
+    title: 'fixedExpense.title',
+    editTitle: 'fixedExpense.editTitle',
+    placeholder: 'setup.fixedExpenses.placeholder',
+    invalidAmount: 'fixedExpense.invalidAmount',
+    failed: 'fixedExpense.failed',
+    delete: 'fixedExpense.delete',
+    deleted: 'undo.fixedExpenseDeleted',
+    repeats: 'charges',
+    add: addFixedExpense,
+    update: updateFixedExpense,
+    deleteWithUndo: deleteFixedExpenseWithUndo,
+  },
+} as const satisfies Record<
+  string,
+  {
+    /** Translation keys, e.g. `plannedIncome.title`. */
+    title: string;
+    editTitle: string;
+    placeholder: string;
+    invalidAmount: string;
+    failed: string;
+    delete: string;
+    /** What the undo banner says. */
+    deleted: string;
+    repeats: 'payments' | 'charges';
+    add: (db: Database, periodId: string, item: PeriodItemFields, id: string, now: number) => void;
+    update: (db: Database, id: string, item: PeriodItemFields, now: number) => void;
+    deleteWithUndo: (id: string, message: string) => boolean;
+  }
+>;
+
+/** A kind of a period's item the sheet edits: planned income or a fixed expense. */
+export type PeriodItemKind = keyof typeof KINDS;
 
 /**
  * The form as typed: the amount and the repeat's N stay text until they are
@@ -49,8 +105,8 @@ interface Values {
 
 /**
  * Builds the form's validation: an amount the currency allows, where 0 is
- * allowed (BR-EXP-08, BR-INC-04), a name (BR-INC-02), and for a repeating
- * item an N from 1 to 99 (BR-INC-07).
+ * allowed (BR-EXP-08, BR-INC-04), a name (BR-INC-01, BR-INC-02), and for a
+ * repeating item an N from 1 to 99 (BR-INC-07).
  * @returns A Zod schema for the form's values.
  */
 const formSchema = (currency: CurrencyCode) =>
@@ -62,28 +118,31 @@ const formSchema = (currency: CurrencyCode) =>
     repeat: repeatDraftSchema.refine((draft) => !isInvalidRepeat(draft)),
   });
 
-/** Props of `FixedExpenseForm`. */
-interface FixedExpenseFormProps {
+/** Props of `PeriodItemForm`. */
+interface PeriodItemFormProps {
+  kind: PeriodItemKind;
   /** The period the item belongs to. */
   period: Period & { id: string };
   /** The item to edit; omitted to add one to the period. */
-  item?: StoredFixedExpense;
+  item?: StoredPeriodItem;
 }
 
 /**
- * Renders the sheet that adds a fixed expense to a period, or edits one when
- * given `item` (BR-INC-02), built as an expense's: from the top, its icon,
- * one emoji that shows 💰 while none is chosen, beside its name, then its
- * amount, where 0 is allowed (BR-INC-04), an optional note, and its repeat
- * with how often it is charged in the period (BR-INC-07). A new one opens
- * with the name focused and comes last in the period's list. Saving
- * changes only that period (BR-INC-03), with a success haptic, and closes the
- * sheet. Deleting closes the sheet and offers to undo for a few seconds.
+ * Renders the sheet that adds a planned income item or fixed expense to a
+ * period, or edits one when given `item` (BR-INC-01, BR-INC-02), built as an
+ * expense's: from the top, its icon, one emoji that shows 💰 while none is
+ * chosen, beside the name, then the amount, where 0 is allowed
+ * (BR-INC-04), an optional note, and the repeat with how often it is paid or
+ * charged in the period (BR-INC-07). A new one opens with the name focused
+ * and comes last in the period's list. Saving changes only that period
+ * (BR-INC-03), with a success haptic, and closes the sheet. Deleting closes
+ * the sheet and offers to undo for a few seconds.
  */
-export function FixedExpenseForm({ period, item }: FixedExpenseFormProps) {
+export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
   const { t } = useTranslation();
   const router = useRouter();
   const [failed, setFailed] = useState(false);
+  const config = KINDS[kind];
 
   // Read once, as the sheet opens.
   const { currency, firstCharge } = useMemo(
@@ -130,9 +189,9 @@ export function FixedExpenseForm({ period, item }: FixedExpenseFormProps) {
     };
     try {
       if (item) {
-        updateFixedExpense(db, item.id, fields, now);
+        config.update(db, item.id, fields, now);
       } else {
-        addFixedExpense(db, period.id, fields, newId(), now);
+        config.add(db, period.id, fields, newId(), now);
       }
     } catch {
       setFailed(true);
@@ -147,27 +206,48 @@ export function FixedExpenseForm({ period, item }: FixedExpenseFormProps) {
     if (!item) {
       return;
     }
-    if (!deleteFixedExpenseWithUndo(item.id, t('undo.fixedExpenseDeleted'))) {
+    if (!config.deleteWithUndo(item.id, t(config.deleted))) {
       setFailed(true);
       return;
     }
     router.back();
   };
 
+  const nameField = (
+    <Controller
+      control={control}
+      name="name"
+      render={({ field }) => (
+        <TextField
+          accessibilityLabel={t('setup.items.name')}
+          value={field.value}
+          onChangeText={field.onChange}
+          onBlur={field.onBlur}
+          placeholder={t(config.placeholder)}
+          placeholderTextColor="#9CA3AF"
+          returnKeyType="done"
+          autoFocus={!item}
+          fontSize={18}
+          className="min-h-14 rounded-2xl bg-gray-100 px-4 text-black dark:bg-gray-900 dark:text-white"
+        />
+      )}
+    />
+  );
+
   return (
     <RecordSheet
-      title={item ? t('fixedExpense.editTitle') : t('fixedExpense.title')}
+      title={item ? t(config.editTitle) : t(config.title)}
       amount={{
         currency,
         value: amount,
         onChange: amountField.onChange,
-        error: invalidAmount ? t('fixedExpense.invalidAmount') : undefined,
+        error: invalidAmount ? t(config.invalidAmount) : undefined,
         autoFocus: false,
       }}
-      failed={failed ? t('fixedExpense.failed') : undefined}
+      failed={failed ? t(config.failed) : undefined}
       canSave={issues.length === 0}
       onSave={() => void handleSubmit(save)()}
-      deleteButton={item && { label: t('fixedExpense.delete'), onPress: remove }}
+      deleteButton={item && { label: t(config.delete), onPress: remove }}
       lead={
         <View className="flex-row items-center gap-3">
           <Controller
@@ -178,32 +258,13 @@ export function FixedExpenseForm({ period, item }: FixedExpenseFormProps) {
                 value={field.value}
                 onChange={field.onChange}
                 size={56}
-                placeholder={DEFAULT_FIXED_EXPENSE_ICON}
-                accessibilityLabel={t('fixedExpense.icon')}
-                accessibilityHint={t('fixedExpense.iconHint')}
+                placeholder={DEFAULT_ITEM_ICON}
+                accessibilityLabel={t('setup.items.icon')}
+                accessibilityHint={t('setup.items.iconHint')}
               />
             )}
           />
-          <View className="flex-1">
-            <Controller
-              control={control}
-              name="name"
-              render={({ field }) => (
-                <TextField
-                  accessibilityLabel={t('setup.items.name')}
-                  value={field.value}
-                  onChangeText={field.onChange}
-                  onBlur={field.onBlur}
-                  placeholder={t('setup.fixedExpenses.placeholder')}
-                  placeholderTextColor="#9CA3AF"
-                  returnKeyType="done"
-                  autoFocus={!item}
-                  fontSize={18}
-                  className="min-h-14 rounded-2xl bg-gray-100 px-4 text-black dark:bg-gray-900 dark:text-white"
-                />
-              )}
-            />
-          </View>
+          <View className="flex-1">{nameField}</View>
         </View>
       }
     >
@@ -235,6 +296,7 @@ export function FixedExpenseForm({ period, item }: FixedExpenseFormProps) {
               amount={parseAmount(amount, currency, { allowZero: true }) ?? 0}
               period={period}
               currency={currency}
+              counts={config.repeats}
               invalid={invalidEvery}
             />
           )}

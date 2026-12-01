@@ -4,7 +4,7 @@ import { StyleSheet, TextInput, type TextInputProps } from 'react-native';
 interface TextFieldProps extends TextInputProps {
   /**
    * The text's size in points: 16 like Tailwind's text-base, 18 like
-   * text-lg; 26 for a fixed expense's icon and 44 for a category's emoji
+   * text-lg; 26 for a period item's icon and 44 for a category's emoji
    * (`EmojiField`).
    */
   fontSize?: 16 | 18 | 20 | 26 | 44;

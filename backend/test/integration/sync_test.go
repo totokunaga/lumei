@@ -182,6 +182,8 @@ func TestPushChanges(t *testing.T) {
 	expense, _, _ := expenseVersions()
 	// A new fixed expense charged every 2 weeks, with an ID no other row has (BR-INC-07).
 	repeating := func() syncRow { return repeatingFixedExpenseSyncRow(newRowID(), period, syncBaseTime) }
+	// A new income item paid every 2 weeks, with an ID no other row has (BR-INC-07).
+	repeatingIncome := func() syncRow { return repeatingIncomeSyncRow(newRowID(), period, syncBaseTime) }
 
 	// Each of these rows fails one validation rule. The API rejects each one
 	// as invalid_row and never stores it.
@@ -203,6 +205,11 @@ func TestPushChanges(t *testing.T) {
 		periodSyncRow(newRowID(), syncBaseTime).with(syncRow{"start_date": "10/25/2026"}),
 		incomeSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"name": ""}),
 		incomeSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"amount": -1}),
+		// An income item's repeat follows a fixed expense's rules (BR-INC-07).
+		repeatingIncome().with(syncRow{"repeat_every": nil}),
+		repeatingIncome().with(syncRow{"repeat_unit": "fortnight"}),
+		repeatingIncome().with(syncRow{"repeat_every": 100}),
+		repeatingIncome().with(syncRow{"repeat_from": "2026-02-30"}),
 		fixedExpenseSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"period_id": ""}),
 		// A repeat has all three fields or none (BR-INC-07).
 		repeating().with(syncRow{"repeat_every": nil}),
@@ -213,7 +220,8 @@ func TestPushChanges(t *testing.T) {
 		repeating().with(syncRow{"repeat_every": 100}),
 		repeating().with(syncRow{"repeat_from": "2026-02-30"}),
 		repeating().with(syncRow{"repeat_from": "Nov 3"}),
-		// A set icon is never empty, like a category's emoji (BR-INC-02).
+		// A set icon is never empty, like a category's emoji (BR-INC-01, BR-INC-02).
+		incomeSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"icon": ""}),
 		fixedExpenseSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"icon": ""}),
 		savingTargetSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"amount": -1}),
 		extraIncomeSyncRow(newRowID(), syncBaseTime).with(syncRow{"amount": 0}), // BR-EXP-08
@@ -585,7 +593,35 @@ func TestPullChanges(t *testing.T) {
 			expectedStatus: http.StatusOK,
 		},
 		{
-			name: "200 returns a fixed expense's icon as pushed, until an edit clears it (BR-INC-02)",
+			name: "200 returns an income item's note and repeat as pushed, until an edit clears (BR-INC-07)",
+			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
+				t.Helper()
+
+				session := newGoogleSession(t, ts)
+				period := newRowID()
+				salary := repeatingIncomeSyncRow(newRowID(), period, syncBaseTime)
+				monthly := repeatingIncomeSyncRow(newRowID(), period, syncBaseTime).with(syncRow{
+					"repeat_every": 1, "repeat_unit": "month", "repeat_from": "2026-01-31",
+				})
+				stopping := repeatingIncomeSyncRow(newRowID(), period, syncBaseTime)
+				push(t, ts, session.AccessToken, salary, monthly, stopping)
+
+				edit := stopping.with(syncRow{"updated_at": syncBaseTime + 1})
+				edit["note"] = nil
+				edit["repeat_every"], edit["repeat_unit"], edit["repeat_from"] = nil, nil, nil
+				push(t, ts, session.AccessToken, edit)
+				// A pulled row without a note or repeat leaves those fields out.
+				stopped := edit.with(syncRow{
+					"note": nil, "repeat_every": nil, "repeat_unit": nil, "repeat_from": nil,
+				})
+				return pullReq(session.AccessToken, 0), assertBody(pulled{
+					Rows: normalized(t, salary, monthly, stopped), Cursor: 4,
+				})
+			},
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name: "200 returns an item's icon as pushed, until an edit clears it (BR-INC-01, BR-INC-02)",
 			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
 				t.Helper()
 
@@ -593,15 +629,21 @@ func TestPullChanges(t *testing.T) {
 				period := newRowID()
 				rent := fixedExpenseSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"icon": "🏠"})
 				family := fixedExpenseSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"icon": "👨‍👩‍👧"})
+				salary := incomeSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"icon": "💼"})
 				clearing := fixedExpenseSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"icon": "📺"})
-				push(t, ts, session.AccessToken, rent, family, clearing)
+				clearingIncome := incomeSyncRow(newRowID(), period, syncBaseTime).with(syncRow{"icon": "🏦"})
+				push(t, ts, session.AccessToken, rent, family, salary, clearing, clearingIncome)
 
 				cleared := clearing.with(syncRow{"updated_at": syncBaseTime + 1})
 				cleared["icon"] = nil
-				push(t, ts, session.AccessToken, cleared)
+				clearedIncome := clearingIncome.with(syncRow{"updated_at": syncBaseTime + 1})
+				clearedIncome["icon"] = nil
+				push(t, ts, session.AccessToken, cleared, clearedIncome)
 				// A pulled row without an icon leaves the icon out.
 				return pullReq(session.AccessToken, 0), assertBody(pulled{
-					Rows: normalized(t, rent, family, cleared.with(syncRow{"icon": nil})), Cursor: 4,
+					Rows: normalized(t, rent, family, salary,
+						cleared.with(syncRow{"icon": nil}), clearedIncome.with(syncRow{"icon": nil})),
+					Cursor: 7,
 				})
 			},
 			expectedStatus: http.StatusOK,

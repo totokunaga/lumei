@@ -678,10 +678,7 @@ components:
           type: integer
           format: int32
           nullable: true
-          description: |-
-            How many `repeat_unit`s apart its charges are, 1 to 99 (BR-INC-07). The
-            three `repeat_` fields are all set, or all null for a fixed expense
-            charged once in each period. Older app versions leave them out.
+          description: How many `repeat_unit`s apart its charges or payments are, 1 to 99.
           example: 2
         repeat_unit:
           type: string
@@ -690,11 +687,11 @@ components:
             - week
             - month
           nullable: true
-          description: The unit of `repeat_every` (BR-INC-07).
+          description: The unit of `repeat_every`.
         repeat_from:
           type: string
           nullable: true
-          description: The date of the first charge, `YYYY-MM-DD` (BR-INC-07).
+          description: The date of the first charge or payment, `YYYY-MM-DD`.
           example: '2026-11-03'
         icon:
           type: string
@@ -788,10 +785,41 @@ components:
           type: integer
           format: int64
           example: 640808
+        note:
+          type: string
+          nullable: true
+          description: An optional note, e.g. "after tax", or null. Older app versions leave it out.
+          example: After tax
         position:
           type: integer
           format: int32
           description: Display order in the period, from 0.
+        repeat_every:
+          type: integer
+          format: int32
+          nullable: true
+          description: How many `repeat_unit`s apart its charges or payments are, 1 to 99.
+          example: 2
+        repeat_unit:
+          type: string
+          enum:
+            - day
+            - week
+            - month
+          nullable: true
+          description: The unit of `repeat_every`.
+        repeat_from:
+          type: string
+          nullable: true
+          description: The date of the first charge or payment, `YYYY-MM-DD`.
+          example: '2026-11-03'
+        icon:
+          type: string
+          nullable: true
+          description: |-
+            Its icon, one emoji, never empty (BR-INC-01). Null shows the default 💰.
+            Older app versions leave it out.
+          example: 💼
       description: An income item of a period (BR-INC-01).
     LocalizedText:
       type: object
@@ -928,6 +956,32 @@ components:
         refresh_token:
           type: string
           description: The refresh token from the last sign-in or refresh.
+    RepeatColumns:
+      type: object
+      properties:
+        repeat_every:
+          type: integer
+          format: int32
+          nullable: true
+          description: How many `repeat_unit`s apart its charges or payments are, 1 to 99.
+          example: 2
+        repeat_unit:
+          type: string
+          enum:
+            - day
+            - week
+            - month
+          nullable: true
+          description: The unit of `repeat_every`.
+        repeat_from:
+          type: string
+          nullable: true
+          description: The date of the first charge or payment, `YYYY-MM-DD`.
+          example: '2026-11-03'
+      description: |-
+        How a period's item repeats (BR-INC-07). The three fields are all set, or
+        all null for an item counted once in each period. Older app versions leave
+        them out.
     SavingTargetRow:
       type: object
       required:

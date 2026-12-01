@@ -187,6 +187,8 @@
     },
     "items": {
       "name": "Nom",
+      "icon": "Icône",
+      "iconHint": "Saisissez un emoji avec le clavier. Laissez vide pour 💰.",
       "amount": "Montant",
       "note": "Note (facultatif)",
       "remove": "Supprimer {{name}}",
@@ -204,6 +206,11 @@
         "week": "Toutes les semaines",
         "month": "Tous les mois",
         "every": "Intervalle",
+        "everyCount": {
+          "day": "Tous les {{count}} jours",
+          "week": "Toutes les {{count}} semaines",
+          "month": "Tous les {{count}} mois"
+        },
         "interval": "Intervalle de répétition",
         "unit": {
           "day_one": "jour",
@@ -214,9 +221,11 @@
           "month_other": "mois"
         },
         "from": "Premier prélèvement",
+        "firstPayment": "Premier versement",
         "charges_one": "Une fois sur cette période : {{amount}}",
         "charges_other": "{{count}} fois sur cette période : {{amount}}",
-        "none": "Aucun prélèvement sur cette période"
+        "none": "Aucun prélèvement sur cette période",
+        "notPaid": "Aucun versement sur cette période"
       }
     },
     "income": {
@@ -332,7 +341,8 @@
     "undo": "Annuler",
     "expenseDeleted": "Dépense supprimée",
     "incomeDeleted": "Revenu supprimé",
-    "fixedExpenseDeleted": "Dépense fixe supprimée"
+    "fixedExpenseDeleted": "Dépense fixe supprimée",
+    "plannedIncomeDeleted": "Revenu prévu supprimé"
   },
   "income": {
     "title": "Nouveau revenu",
@@ -345,17 +355,20 @@
   "fixedExpense": {
     "title": "Nouvelle dépense fixe",
     "editTitle": "Modifier la dépense fixe",
-    "icon": "Icône",
-    "iconHint": "Saisissez un emoji avec le clavier. Laissez vide pour 💰.",
-    "delete": "Supprimer la dépense fixe",
+    "delete": "Supprimer",
     "failed": "La dépense fixe n'a pas pu être enregistrée. Réessayez.",
     "invalidAmount": "Saisissez un montant de 0 ou plus, sans plus de décimales que la devise n'en a.",
     "empty": "Aucune dépense fixe sur cette période.",
-    "every": {
-      "day": "Tous les {{count}} jours",
-      "week": "Toutes les {{count}} semaines",
-      "month": "Tous les {{count}} mois"
-    }
+    "add": "Ajouter"
+  },
+  "plannedIncome": {
+    "title": "Nouveau revenu prévu",
+    "editTitle": "Modifier le revenu prévu",
+    "delete": "Supprimer",
+    "add": "Ajouter",
+    "failed": "Le revenu prévu n'a pas pu être enregistré. Réessayez.",
+    "invalidAmount": "Saisissez un montant de 0 ou plus, sans plus de décimales que la devise n'en a.",
+    "empty": "Aucun revenu prévu sur cette période."
   },
   "chart": {
     "title": "Graphique des dépenses",

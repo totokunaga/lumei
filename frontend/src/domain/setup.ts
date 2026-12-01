@@ -22,14 +22,8 @@ export interface DefaultCategorySet {
   categories: { key: string; emoji: string; name: Record<CategoryLanguage, string> }[];
 }
 
-/** An income item entered at setup (BR-INC-01). */
-export interface IncomeDraft {
-  name: string;
-  amount: Minor;
-}
-
-/** A fixed expense item entered at setup (BR-INC-02, BR-INC-07). */
-export interface FixedExpenseDraft {
+/** An income or fixed expense item entered at setup (BR-INC-01, BR-INC-02, BR-INC-07). */
+export interface ItemDraft {
   name: string;
   amount: Minor;
   /** Null when the user left it empty. */
@@ -43,11 +37,21 @@ export interface SetupChoices {
   set: DefaultCategorySet;
   currency: CurrencyCode;
   periodStartDay: StartDay;
-  incomes: IncomeDraft[];
-  fixedExpenses: FixedExpenseDraft[];
+  incomes: ItemDraft[];
+  fixedExpenses: ItemDraft[];
   /** Null when the user skipped the target step. */
   savingTarget: Minor | null;
 }
+
+/** An income or fixed expense item setup creates, without the sync columns. */
+type ItemRecord = {
+  id: string;
+  periodId: string;
+  name: string;
+  amount: Minor;
+  note: string | null;
+  position: number;
+} & RepeatColumns;
 
 /** The records setup creates, before the database adds its sync columns. */
 export interface SetupRecords {
@@ -61,15 +65,8 @@ export interface SetupRecords {
   };
   categories: { id: string; name: string; emoji: string; position: number }[];
   period: { id: string; startDate: IsoDate; endDate: IsoDate };
-  incomes: { id: string; periodId: string; name: string; amount: Minor; position: number }[];
-  fixedExpenses: ({
-    id: string;
-    periodId: string;
-    name: string;
-    amount: Minor;
-    note: string | null;
-    position: number;
-  } & RepeatColumns)[];
+  incomes: ItemRecord[];
+  fixedExpenses: ItemRecord[];
   /** Null when the target step was skipped. */
   savingTarget: { id: string; periodId: string; amount: Minor } | null;
 }
@@ -128,7 +125,7 @@ export const suggestCurrency = (
  * Turns the user's setup choices into the account's first records: the
  * settings, the chosen region's default categories named in the app language
  * (BR-CAT-01, BR-CAT-06), the period containing today (BR-PER-01, BR-PER-02),
- * and its income, fixed expenses with their repeats, and saving target
+ * and its income and fixed expenses with their notes and repeats, and saving target
  * (BR-INC-01, BR-INC-02, BR-INC-07, BR-TGT-01). The settings, categories, period, and target get IDs derived
  * from the user and their content, so a second device setting up the same
  * account at the same time creates the same records rather than duplicates
@@ -150,6 +147,16 @@ export const buildSetupRecords = (
 ): SetupRecords => {
   const current: Period = periodContaining(today, choices.periodStartDay);
   const periodId = ids.derivedId(userId, 'period', current.start);
+  /** Turns an item entered at setup into its record, last after the ones before it. */
+  const itemRecord = (item: ItemDraft, position: number): ItemRecord => ({
+    id: ids.newId(),
+    periodId,
+    name: item.name.trim(),
+    amount: item.amount,
+    note: item.note?.trim() || null,
+    position,
+    ...repeatColumns(item.repeat),
+  });
 
   return {
     settings: {
@@ -167,22 +174,8 @@ export const buildSetupRecords = (
       position,
     })),
     period: { id: periodId, startDate: current.start, endDate: current.end },
-    incomes: choices.incomes.map((item, position) => ({
-      id: ids.newId(),
-      periodId,
-      name: item.name.trim(),
-      amount: item.amount,
-      position,
-    })),
-    fixedExpenses: choices.fixedExpenses.map((item, position) => ({
-      id: ids.newId(),
-      periodId,
-      name: item.name.trim(),
-      amount: item.amount,
-      note: item.note?.trim() || null,
-      position,
-      ...repeatColumns(item.repeat),
-    })),
+    incomes: choices.incomes.map(itemRecord),
+    fixedExpenses: choices.fixedExpenses.map(itemRecord),
     savingTarget:
       choices.savingTarget === null
         ? null

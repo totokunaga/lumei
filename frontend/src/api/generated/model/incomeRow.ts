@@ -5,6 +5,7 @@
  * API server for Lumei.
  * OpenAPI spec version: 1.0.0
  */
+import type { IncomeRowRepeatUnit } from './incomeRowRepeatUnit';
 import type { IncomeRowTable } from './incomeRowTable';
 
 /**
@@ -24,6 +25,32 @@ export interface IncomeRow {
   period_id: string;
   name: string;
   amount: number;
+  /**
+   * An optional note, e.g. "after tax", or null. Older app versions leave it out.
+   * @nullable
+   */
+  note?: string | null;
   /** Display order in the period, from 0. */
   position: number;
+  /**
+   * How many `repeat_unit`s apart its charges or payments are, 1 to 99.
+   * @nullable
+   */
+  repeat_every?: number | null;
+  /**
+   * The unit of `repeat_every`.
+   * @nullable
+   */
+  repeat_unit?: IncomeRowRepeatUnit;
+  /**
+   * The date of the first charge or payment, `YYYY-MM-DD`.
+   * @nullable
+   */
+  repeat_from?: string | null;
+  /**
+   * Its icon, one emoji, never empty (BR-INC-01). Null shows the default 💰.
+   * Older app versions leave it out.
+   * @nullable
+   */
+  icon?: string | null;
 }

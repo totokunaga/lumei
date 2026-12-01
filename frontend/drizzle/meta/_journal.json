@@ -50,6 +50,20 @@
       "when": 1796111563448,
       "tag": "0006_fixed_expense_icon",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796117351217,
+      "tag": "0007_income_note_repeat",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796119304170,
+      "tag": "0008_income_icon",
+      "breakpoints": true
     }
   ]
 }

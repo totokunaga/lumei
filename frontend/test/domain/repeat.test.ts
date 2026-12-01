@@ -2,10 +2,10 @@ import type { Period } from '@/domain/period';
 import {
   chargesIn,
   defaultFirstCharge,
-  type FixedCharge,
-  fixedExpensesTotal,
   parseRepeat,
   periodAmount,
+  type PlannedAmount,
+  periodTotal,
   type Repeat,
   repeatColumns,
 } from '@/domain/repeat';
@@ -132,13 +132,13 @@ describe('chargesIn (BR-CALC-11)', () => {
   });
 });
 
-describe('periodAmount and fixedExpensesTotal (BR-CALC-11)', () => {
-  const weekly: FixedCharge = {
+describe('periodAmount and periodTotal (BR-CALC-11)', () => {
+  const weekly: PlannedAmount = {
     amount: 500,
     repeat: { every: 1, unit: 'week', from: '2026-11-03' },
   };
-  const rent: FixedCharge = { amount: 100_000, repeat: null };
-  const everyOtherMonth: FixedCharge = {
+  const rent: PlannedAmount = { amount: 100_000, repeat: null };
+  const everyOtherMonth: PlannedAmount = {
     amount: 1_200,
     repeat: { every: 2, unit: 'month', from: '2026-10-15' },
   };
@@ -151,15 +151,20 @@ describe('periodAmount and fixedExpensesTotal (BR-CALC-11)', () => {
     expect(periodAmount(NOVEMBER, item)).toBe(expected);
   });
 
-  it.each([
+  it.each<{ name: string; items: PlannedAmount[]; expected: number }>([
     {
       name: 'every item at its amount for the period',
       items: [weekly, rent, everyOtherMonth],
       expected: 102_000,
     },
+    {
+      name: 'a salary of ¥100,000 every 2 weeks from Nov 3 at its 2 paydays (BR-INC-07)',
+      items: [{ amount: 100_000, repeat: { every: 2, unit: 'week', from: '2026-11-03' } }],
+      expected: 200_000,
+    },
     { name: '0 without any', items: [], expected: 0 },
   ])('totals $name', ({ items, expected }) => {
-    expect(fixedExpensesTotal(NOVEMBER, items)).toBe(expected);
+    expect(periodTotal(NOVEMBER, items)).toBe(expected);
   });
 });
 

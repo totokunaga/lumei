@@ -112,21 +112,16 @@ func fromSyncRow(row generated.SyncRow) (application.SyncRow, error) {
 			Record: application.PeriodRecord{StartDate: v.StartDate, EndDate: v.EndDate},
 		}, nil
 	case generated.IncomeRow:
+		every, unit := fromRepeat(v.RepeatEvery, v.RepeatUnit)
 		return application.SyncRow{
 			ID: v.Id, UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt,
 			Record: application.IncomeRecord{
-				PeriodID: v.PeriodId, Name: v.Name, Amount: v.Amount, Position: int(v.Position),
+				PeriodID: v.PeriodId, Name: v.Name, Amount: v.Amount, Note: v.Note, Position: int(v.Position),
+				RepeatEvery: every, RepeatUnit: unit, RepeatFrom: v.RepeatFrom, Icon: v.Icon,
 			},
 		}, nil
 	case generated.FixedExpenseRow:
-		var every *int
-		if v.RepeatEvery != nil {
-			every = new(int(*v.RepeatEvery))
-		}
-		var unit *string
-		if v.RepeatUnit != nil {
-			unit = new(string(*v.RepeatUnit))
-		}
+		every, unit := fromRepeat(v.RepeatEvery, v.RepeatUnit)
 		return application.SyncRow{
 			ID: v.Id, UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt,
 			Record: application.FixedExpenseRecord{
@@ -192,20 +187,15 @@ func toSyncRow(row application.SyncRow) (generated.SyncRow, error) {
 			StartDate: r.StartDate, EndDate: r.EndDate,
 		})
 	case application.IncomeRecord:
+		every, unit := toRepeat[generated.IncomeRowRepeatUnit](r.RepeatEvery, r.RepeatUnit)
 		err = out.FromIncomeRow(generated.IncomeRow{
 			Id: row.ID, UpdatedAt: row.UpdatedAt, DeletedAt: row.DeletedAt,
-			PeriodId: r.PeriodID, Name: r.Name, Amount: r.Amount,
-			Position: int32(r.Position), //nolint:gosec // a list index
+			PeriodId: r.PeriodID, Name: r.Name, Amount: r.Amount, Note: r.Note,
+			Position:    int32(r.Position), //nolint:gosec // a list index
+			RepeatEvery: every, RepeatUnit: unit, RepeatFrom: r.RepeatFrom, Icon: r.Icon,
 		})
 	case application.FixedExpenseRecord:
-		var every *int32
-		if r.RepeatEvery != nil {
-			every = new(int32(*r.RepeatEvery)) //nolint:gosec // 1 to 99
-		}
-		var unit *generated.FixedExpenseRowRepeatUnit
-		if r.RepeatUnit != nil {
-			unit = new(generated.FixedExpenseRowRepeatUnit(*r.RepeatUnit))
-		}
+		every, unit := toRepeat[generated.FixedExpenseRowRepeatUnit](r.RepeatEvery, r.RepeatUnit)
 		err = out.FromFixedExpenseRow(generated.FixedExpenseRow{
 			Id: row.ID, UpdatedAt: row.UpdatedAt, DeletedAt: row.DeletedAt,
 			PeriodId: r.PeriodID, Name: r.Name, Amount: r.Amount, Note: r.Note,
@@ -238,4 +228,32 @@ func toSyncRow(row application.SyncRow) (generated.SyncRow, error) {
 		err = fmt.Errorf("unknown record type %T", row.Record)
 	}
 	return out, err
+}
+
+// fromRepeat converts a period item's repeat interval and unit from their API
+// types (BR-INC-07). Either is nil when the row has no repeat.
+func fromRepeat[U ~string](every *int32, unit *U) (*int, *string) {
+	var e *int
+	if every != nil {
+		e = new(int(*every))
+	}
+	var u *string
+	if unit != nil {
+		u = new(string(*unit))
+	}
+	return e, u
+}
+
+// toRepeat converts a period item's repeat interval and unit to their API
+// types (BR-INC-07). Either is nil when the item has no repeat.
+func toRepeat[U ~string](every *int, unit *string) (*int32, *U) {
+	var e *int32
+	if every != nil {
+		e = new(int32(*every)) //nolint:gosec // 1 to 99
+	}
+	var u *U
+	if unit != nil {
+		u = new(U(*unit))
+	}
+	return e, u
 }

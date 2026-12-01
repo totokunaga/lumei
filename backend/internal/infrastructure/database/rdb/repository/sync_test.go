@@ -215,6 +215,22 @@ func TestSyncRepository_Apply(t *testing.T) {
 			assertFunc:     assertErrorOnly[struct{}],
 		},
 		{
+			name: "fails to save an income item with an invalid first payment date (BR-INC-07)",
+			input: saving(application.SyncRow{
+				ID: syncRowID, UpdatedAt: 1,
+				Record: application.IncomeRecord{
+					PeriodID: syncRowID, Name: "Salary",
+					RepeatEvery: ptr(2), RepeatUnit: ptr("week"), RepeatFrom: ptr("Nov 3"),
+				},
+			}),
+			setupMocks: func(m syncRepoMocks) {
+				expectLocked(m)
+				m.db.ExpectRollback()
+			},
+			expectedErrMsg: `invalid date "Nov 3"`,
+			assertFunc:     assertErrorOnly[struct{}],
+		},
+		{
 			name: "fails to save a fixed expense with an invalid first charge date (BR-INC-07)",
 			input: saving(application.SyncRow{
 				ID: syncRowID, UpdatedAt: 1,

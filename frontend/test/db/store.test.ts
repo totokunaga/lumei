@@ -99,7 +99,7 @@ describe('useLocalData.open (BR-ACC-06)', () => {
 
     expect(readPeriodRecords(client.database(), '2026-12-03')).toMatchObject({
       period: { start: '2026-12-01', end: '2026-12-31' },
-      income: [300_000],
+      income: [{ amount: 300_000, repeat: null }],
     });
   });
 

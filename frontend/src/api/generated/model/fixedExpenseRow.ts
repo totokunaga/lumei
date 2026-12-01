@@ -30,19 +30,17 @@ export interface FixedExpenseRow {
   /** Display order in the period, from 0. */
   position: number;
   /**
-   * How many `repeat_unit`s apart its charges are, 1 to 99 (BR-INC-07). The
-   * three `repeat_` fields are all set, or all null for a fixed expense
-   * charged once in each period. Older app versions leave them out.
+   * How many `repeat_unit`s apart its charges or payments are, 1 to 99.
    * @nullable
    */
   repeat_every?: number | null;
   /**
-   * The unit of `repeat_every` (BR-INC-07).
+   * The unit of `repeat_every`.
    * @nullable
    */
   repeat_unit?: FixedExpenseRowRepeatUnit;
   /**
-   * The date of the first charge, `YYYY-MM-DD` (BR-INC-07).
+   * The date of the first charge or payment, `YYYY-MM-DD`.
    * @nullable
    */
   repeat_from?: string | null;

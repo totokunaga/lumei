@@ -16,7 +16,7 @@ export const setupChoices: SetupChoices = {
   set: japanSet,
   currency: 'JPY',
   periodStartDay: 1,
-  incomes: [{ name: 'Salary', amount: 300_000 }],
+  incomes: [{ name: 'Salary', amount: 300_000, note: null, repeat: null }],
   fixedExpenses: [{ name: 'House Rent', amount: 100_000, note: null, repeat: null }],
   savingTarget: 50_000,
 };

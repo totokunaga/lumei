@@ -103,7 +103,16 @@ type IncomeRecord struct {
 	PeriodID string
 	Name     string
 	Amount   int64
+	Note     *string
 	Position int
+	// RepeatEvery, RepeatUnit, and RepeatFrom repeat it as they do a fixed
+	// expense, paid on each date instead of charged (BR-INC-07).
+	RepeatEvery *int
+	RepeatUnit  *string
+	RepeatFrom  *string
+	// Icon is one emoji, never empty, or nil for the default 💰, as a fixed
+	// expense's is (BR-INC-01).
+	Icon *string
 }
 
 // FixedExpenseRecord is a fixed expense item of a period (BR-INC-02).
@@ -551,7 +560,8 @@ func (IncomeRecord) Table() SyncTable { return TableIncomes }
 
 // Validate implements SyncRecord.
 func (r IncomeRecord) Validate() error {
-	return valid(isID(r.PeriodID) && strings.TrimSpace(r.Name) != "" && r.Amount >= 0 && r.Position >= 0)
+	return valid(isID(r.PeriodID) && strings.TrimSpace(r.Name) != "" && r.Amount >= 0 && r.Position >= 0 &&
+		isRepeat(r.RepeatEvery, r.RepeatUnit, r.RepeatFrom) && isIcon(r.Icon))
 }
 
 // Table implements SyncRecord.
@@ -559,14 +569,27 @@ func (FixedExpenseRecord) Table() SyncTable { return TableFixedExpenses }
 
 // Validate implements SyncRecord.
 func (r FixedExpenseRecord) Validate() error {
-	// A repeat has all three fields or none (BR-INC-07).
-	once := r.RepeatEvery == nil && r.RepeatUnit == nil && r.RepeatFrom == nil
-	repeats := r.RepeatEvery != nil && r.RepeatUnit != nil && r.RepeatFrom != nil &&
-		*r.RepeatEvery >= 1 && *r.RepeatEvery <= 99 &&
-		(*r.RepeatUnit == "day" || *r.RepeatUnit == "week" || *r.RepeatUnit == "month") &&
-		isDate(*r.RepeatFrom)
 	return valid(isID(r.PeriodID) && strings.TrimSpace(r.Name) != "" && r.Amount >= 0 && r.Position >= 0 &&
-		(once || repeats) && (r.Icon == nil || *r.Icon != ""))
+		isRepeat(r.RepeatEvery, r.RepeatUnit, r.RepeatFrom) && isIcon(r.Icon))
+}
+
+// isIcon reports whether a period item's icon is nil, for the default 💰, or
+// set and not empty, as a category's emoji is (BR-INC-01, BR-INC-02).
+func isIcon(icon *string) bool {
+	return icon == nil || *icon != ""
+}
+
+// isRepeat reports whether a period item's repeat fields are all nil, for
+// once in each period, or all set to every 1 to 99 days, weeks, or months
+// from a date (BR-INC-07).
+func isRepeat(every *int, unit, from *string) bool {
+	if every == nil && unit == nil && from == nil {
+		return true
+	}
+	return every != nil && unit != nil && from != nil &&
+		*every >= 1 && *every <= 99 &&
+		(*unit == "day" || *unit == "week" || *unit == "month") &&
+		isDate(*from)
 }
 
 // Table implements SyncRecord.

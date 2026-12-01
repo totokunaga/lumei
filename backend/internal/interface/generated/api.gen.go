@@ -65,19 +65,19 @@ func (e ExtraIncomeRowTable) Valid() bool {
 
 // Defines values for FixedExpenseRowRepeatUnit.
 const (
-	Day   FixedExpenseRowRepeatUnit = "day"
-	Month FixedExpenseRowRepeatUnit = "month"
-	Week  FixedExpenseRowRepeatUnit = "week"
+	FixedExpenseRowRepeatUnitDay   FixedExpenseRowRepeatUnit = "day"
+	FixedExpenseRowRepeatUnitMonth FixedExpenseRowRepeatUnit = "month"
+	FixedExpenseRowRepeatUnitWeek  FixedExpenseRowRepeatUnit = "week"
 )
 
 // Valid indicates whether the value is a known member of the FixedExpenseRowRepeatUnit enum.
 func (e FixedExpenseRowRepeatUnit) Valid() bool {
 	switch e {
-	case Day:
+	case FixedExpenseRowRepeatUnitDay:
 		return true
-	case Month:
+	case FixedExpenseRowRepeatUnitMonth:
 		return true
-	case Week:
+	case FixedExpenseRowRepeatUnitWeek:
 		return true
 	default:
 		return false
@@ -93,6 +93,27 @@ const (
 func (e FixedExpenseRowTable) Valid() bool {
 	switch e {
 	case FixedExpenses:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IncomeRowRepeatUnit.
+const (
+	IncomeRowRepeatUnitDay   IncomeRowRepeatUnit = "day"
+	IncomeRowRepeatUnitMonth IncomeRowRepeatUnit = "month"
+	IncomeRowRepeatUnitWeek  IncomeRowRepeatUnit = "week"
+)
+
+// Valid indicates whether the value is a known member of the IncomeRowRepeatUnit enum.
+func (e IncomeRowRepeatUnit) Valid() bool {
+	switch e {
+	case IncomeRowRepeatUnitDay:
+		return true
+	case IncomeRowRepeatUnitMonth:
+		return true
+	case IncomeRowRepeatUnitWeek:
 		return true
 	default:
 		return false
@@ -395,15 +416,13 @@ type FixedExpenseRow struct {
 	// Position Display order in the period, from 0.
 	Position int32 `json:"position"`
 
-	// RepeatEvery How many `repeat_unit`s apart its charges are, 1 to 99 (BR-INC-07). The
-	// three `repeat_` fields are all set, or all null for a fixed expense
-	// charged once in each period. Older app versions leave them out.
+	// RepeatEvery How many `repeat_unit`s apart its charges or payments are, 1 to 99.
 	RepeatEvery *int32 `json:"repeat_every,omitempty"`
 
-	// RepeatFrom The date of the first charge, `YYYY-MM-DD` (BR-INC-07).
+	// RepeatFrom The date of the first charge or payment, `YYYY-MM-DD`.
 	RepeatFrom *string `json:"repeat_from,omitempty"`
 
-	// RepeatUnit The unit of `repeat_every` (BR-INC-07).
+	// RepeatUnit The unit of `repeat_every`.
 	RepeatUnit *FixedExpenseRowRepeatUnit `json:"repeat_unit,omitempty"`
 	Table      FixedExpenseRowTable       `json:"table"`
 
@@ -411,7 +430,7 @@ type FixedExpenseRow struct {
 	UpdatedAt int64 `json:"updated_at"`
 }
 
-// FixedExpenseRowRepeatUnit The unit of `repeat_every` (BR-INC-07).
+// FixedExpenseRowRepeatUnit The unit of `repeat_every`.
 type FixedExpenseRowRepeatUnit string
 
 // FixedExpenseRowTable defines model for FixedExpenseRow.Table.
@@ -446,18 +465,37 @@ type IncomeRow struct {
 	// DeletedAt When the user deleted the record, or null while it exists. The row stays as a tombstone.
 	DeletedAt *int64 `json:"deleted_at"`
 
+	// Icon Its icon, one emoji, never empty (BR-INC-01). Null shows the default 💰.
+	// Older app versions leave it out.
+	Icon *string `json:"icon,omitempty"`
+
 	// Id A UUID made on the device.
-	Id       string `json:"id"`
-	Name     string `json:"name"`
-	PeriodId string `json:"period_id"`
+	Id   string `json:"id"`
+	Name string `json:"name"`
+
+	// Note An optional note, e.g. "after tax", or null. Older app versions leave it out.
+	Note     *string `json:"note,omitempty"`
+	PeriodId string  `json:"period_id"`
 
 	// Position Display order in the period, from 0.
-	Position int32          `json:"position"`
-	Table    IncomeRowTable `json:"table"`
+	Position int32 `json:"position"`
+
+	// RepeatEvery How many `repeat_unit`s apart its charges or payments are, 1 to 99.
+	RepeatEvery *int32 `json:"repeat_every,omitempty"`
+
+	// RepeatFrom The date of the first charge or payment, `YYYY-MM-DD`.
+	RepeatFrom *string `json:"repeat_from,omitempty"`
+
+	// RepeatUnit The unit of `repeat_every`.
+	RepeatUnit *IncomeRowRepeatUnit `json:"repeat_unit,omitempty"`
+	Table      IncomeRowTable       `json:"table"`
 
 	// UpdatedAt When the user made the change, by the device's clock (BR-OFF-05).
 	UpdatedAt int64 `json:"updated_at"`
 }
+
+// IncomeRowRepeatUnit The unit of `repeat_every`.
+type IncomeRowRepeatUnit string
 
 // IncomeRowTable defines model for IncomeRow.Table.
 type IncomeRowTable string

@@ -234,7 +234,7 @@ describe('Period fixed expenses (BR-INC-02)', () => {
     await openList();
 
     await openItem('House Rent, ¥100,000');
-    await fireEvent.press(screen.getByRole('button', { name: 'Delete fixed expense' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
 
     expect(await screen.findByText('Fixed expense deleted')).toBeOnTheScreen();
     expect(screen.getByText('No fixed expenses in this period.')).toBeOnTheScreen();

@@ -39,7 +39,7 @@ describe('useToday (BR-DSH-05)', () => {
     await act(() => jest.advanceTimersByTime(60_000));
 
     expect(result.current).toBe('2026-12-01');
-    expect(readPeriodRecords(database(), '2026-12-01')?.income).toEqual([300_000]);
+    expect(readPeriodRecords(database(), '2026-12-01')?.income).toEqual([{ amount: 300_000, repeat: null }]);
   });
 
   it('catches up when the app comes back to the foreground on a later day', async () => {

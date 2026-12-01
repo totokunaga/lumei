@@ -1,4 +1,4 @@
-import { fixedExpenseIcon, pickEmoji } from '@/domain/emoji';
+import { itemIcon, pickEmoji } from '@/domain/emoji';
 
 describe('pickEmoji (BR-CAT-02, BR-INC-02)', () => {
   it.each([
@@ -16,11 +16,11 @@ describe('pickEmoji (BR-CAT-02, BR-INC-02)', () => {
   });
 });
 
-describe('fixedExpenseIcon (BR-INC-02)', () => {
+describe('itemIcon (BR-INC-01, BR-INC-02)', () => {
   it.each([
     { name: 'its own icon', icon: '🏠', shown: '🏠' },
     { name: '💰 without one', icon: null, shown: '💰' },
   ])('shows $name', ({ icon, shown }) => {
-    expect(fixedExpenseIcon(icon)).toBe(shown);
+    expect(itemIcon(icon)).toBe(shown);
   });
 });

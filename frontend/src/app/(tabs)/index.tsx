@@ -109,8 +109,10 @@ export default function HomeScreen() {
       expenses,
       spending: spendingByCategory(expenses),
       extraIncome: readPeriodExtraIncome(db, day),
-      items,
-      // Each at its amount for the period, as often as it is charged in it (BR-INC-07, BR-CALC-11).
+      // Each at its amount for the period, as often as it is paid or charged in it (BR-INC-07, BR-CALC-11).
+      incomes: items
+        ? items.incomes.map((item) => ({ ...item, amount: periodAmount(items.period, item) }))
+        : [],
       fixedExpenses: items
         ? items.fixedExpenses.map((item) => ({ ...item, amount: periodAmount(items.period, item) }))
         : [],
@@ -437,7 +439,7 @@ export default function HomeScreen() {
                 <PlannedItems
                   title={t('home.planned')}
                   addLabel={t('home.addPlannedIncome')}
-                  items={data.items?.incomes ?? []}
+                  items={data.incomes}
                   money={money}
                   onPress={() => openItems('income')}
                 />
@@ -627,8 +629,8 @@ type ListItem =
  * same height for any number of items, naming them on one line, e.g.
  * "Tuition, Netflix, Water, …", with how many there are. It opens their
  * editor (BR-INC-01, BR-INC-02), which lists them in full; screen readers
- * hear every item with its amount. Callers pass a fixed expense's amount for
- * the period (BR-INC-07). Without items, the card offers to add
+ * hear every item with its amount. Callers pass each item's amount for the
+ * period (BR-INC-07). Without items, the card offers to add
  * some, e.g. "Add fixed expenses".
  */
 function PlannedItems({

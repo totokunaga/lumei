@@ -28,20 +28,12 @@ export default function FixedExpensesStep() {
       description={t('setup.fixedExpenses.description')}
       addLabel={t('setup.fixedExpenses.add')}
       placeholder={t('setup.fixedExpenses.placeholder')}
-      withNote
-      repeats={{ period: periodContaining(today, periodStartDay), today }}
+      repeats={{ period: periodContaining(today, periodStartDay), today, counts: 'charges' }}
       editing={flow.editing}
       currency={currency}
       initial={fixedExpenses}
       onSubmit={(items) => {
-        setFixedExpenses(
-          items.map(({ name, amount, note, repeat }) => ({
-            name,
-            amount,
-            note,
-            repeat: repeat ?? null,
-          })),
-        );
+        setFixedExpenses(items);
         flow.next('/setup/target');
       }}
       onSkip={() => {

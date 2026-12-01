@@ -34,7 +34,7 @@ interface EmojiFieldProps {
 
 /**
  * Renders a round field holding one emoji typed from the keyboard, as a
- * category's (BR-CAT-02) and a fixed expense's icon (BR-INC-02) are. Typing
+ * category's (BR-CAT-02) and a period item's icon (BR-INC-01, BR-INC-02) are. Typing
  * another emoji replaces it, other characters are ignored, and the emoji
  * grows briefly and settles back as it changes.
  */

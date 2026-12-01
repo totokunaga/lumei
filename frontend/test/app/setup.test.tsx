@@ -333,6 +333,31 @@ describe('Setup (BR-ACC-06)', () => {
     expect(screen.queryByText('Fixed expenses')).toBeNull();
   });
 
+  it('gives each income item a note and a repeat, as fixed expenses have (BR-INC-07)', async () => {
+    await openSetup();
+    await continueToStartDay();
+    await press('Continue');
+    await screen.findByText('Your income');
+
+    await type('Name', 'Salary');
+    await type('Amount', '300000');
+    await type('Note (optional)', ' After tax ');
+    await fireEvent.press(screen.getByText('Monthly'));
+    expect(screen.getByLabelText('First payment')).toBeOnTheScreen();
+    await press('Continue');
+
+    await screen.findByText('Fixed expenses');
+    // A repeat's first payment starts as today, which the first period contains.
+    expect(useSetupDraft.getState().incomes).toEqual([
+      {
+        name: 'Salary',
+        amount: 300_000,
+        note: 'After tax',
+        repeat: { every: 1, unit: 'month', from: localToday() },
+      },
+    ]);
+  });
+
   it('removes an item and leaves blank ones out', async () => {
     await openSetup();
     await continueToStartDay();
@@ -349,7 +374,7 @@ describe('Setup (BR-ACC-06)', () => {
     await press('Continue');
 
     await screen.findByText('Fixed expenses');
-    expect(useSetupDraft.getState().incomes).toEqual([{ name: 'Salary', amount: 300_000 }]);
+    expect(useSetupDraft.getState().incomes).toEqual([{ name: 'Salary', amount: 300_000, note: null, repeat: null }]);
   });
 
   it('warns when the target can’t be met, but accepts it (BR-TGT-03)', async () => {

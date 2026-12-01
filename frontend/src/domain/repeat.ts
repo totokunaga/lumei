@@ -1,16 +1,19 @@
-// Repeating fixed expenses (BR-INC-07): how often one is charged, and what
-// its charges in a period come to (BR-CALC-11).
+// Repeating planned income and fixed expenses (BR-INC-07): how often one is
+// paid or charged, and what that comes to in a period (BR-CALC-11).
 import { addDays, dateParts, daysBetween, daysInMonth, type IsoDate, makeDate } from './date';
 import type { Minor } from './money';
 import { inPeriod, type Period } from './period';
 
-/** The units a repeating fixed expense counts its interval in, in the order the editor offers them. */
+/** The units a repeating item counts its interval in, in the order the editor offers them. */
 export const REPEAT_UNITS = ['day', 'week', 'month'] as const;
 
-/** What a repeating fixed expense counts its interval in (BR-INC-07). */
+/** What a repeating item counts its interval in (BR-INC-07). */
 export type RepeatUnit = (typeof REPEAT_UNITS)[number];
 
-/** A fixed expense's charges: on `from`, then every `every` units after it (BR-INC-07). */
+/**
+ * An item's charges, or for income its payments: on `from`, then every
+ * `every` units after it (BR-INC-07).
+ */
 export interface Repeat {
   /** 1 to `REPEAT_EVERY_MAX`. */
   every: number;
@@ -18,9 +21,12 @@ export interface Repeat {
   from: IsoDate;
 }
 
-/** A fixed expense as the calculations need it. `repeat: null` means once in each period. */
-export interface FixedCharge {
-  /** The amount of one charge, in minor units. */
+/**
+ * A planned income item or fixed expense as the calculations need it.
+ * `repeat: null` means once in each period.
+ */
+export interface PlannedAmount {
+  /** The amount of one payment or charge, in minor units. */
   amount: Minor;
   repeat: Repeat | null;
 }
@@ -58,8 +64,8 @@ const isDate = (text: string): boolean => {
  * @param every The N of "every N units"; a whole number from 1 to 99.
  * @param unit `'day'`, `'week'`, or `'month'`.
  * @param from The first charge, `YYYY-MM-DD`.
- * @returns The repeat when all three are valid, or null otherwise: a fixed
- *   expense charged once in each period.
+ * @returns The repeat when all three are valid, or null otherwise: an item
+ *   counted once in each period.
  */
 export const parseRepeat = (
   every: number | null,
@@ -88,7 +94,7 @@ export const repeatColumns = (repeat: Repeat | null): RepeatColumns => ({
 });
 
 /**
- * Picks a new repeat's first charge for a period's fixed expense (BR-INC-07):
+ * Picks a new repeat's first charge or payment for a period's item (BR-INC-07):
  * today when the period is the current one, and its first day otherwise.
  * @returns e.g. Nov 15 for November on Nov 15, and Oct 1 for October.
  */
@@ -130,7 +136,7 @@ const chargesThrough = ({ every, unit, from }: Repeat, date: IsoDate): number =>
 };
 
 /**
- * Counts a fixed expense's charges in a period (BR-CALC-11): 1 without a
+ * Counts an item's charges or payments in a period (BR-CALC-11): 1 without a
  * repeat; with one, the charges on its first date and every N units after it
  * that fall from the period's start to its end, both included.
  * @returns e.g. 4 or 5 for a weekly repeat in a 30-day period, depending on
@@ -143,17 +149,19 @@ export const chargesIn = (period: Period, repeat: Repeat | null): number =>
     : chargesThrough(repeat, period.end) - chargesThrough(repeat, addDays(period.start, -1));
 
 /**
- * Works out what a fixed expense costs in a period (BR-CALC-11).
- * @returns Its amount times its charges in the period, in minor units, e.g.
- *   ¥2,000 for ¥500 a week in a period with 4 of its charges.
+ * Works out what a planned income item or fixed expense comes to in a period
+ * (BR-CALC-11).
+ * @returns Its amount times its charges or payments in the period, in minor
+ *   units, e.g. ¥2,000 for ¥500 a week in a period with 4 of its charges.
  */
-export const periodAmount = (period: Period, item: FixedCharge): Minor =>
+export const periodAmount = (period: Period, item: PlannedAmount): Minor =>
   item.amount * chargesIn(period, item.repeat);
 
 /**
- * Adds up a period's fixed expenses, each at its amount for the period
- * (BR-CALC-11).
- * @returns The total in minor units, or 0 without any.
+ * Adds up a period's planned income or its fixed expenses, each at its
+ * amount for the period (BR-CALC-11).
+ * @returns The total in minor units, e.g. ¥200,000 for ¥100,000 every 2
+ *   weeks from Nov 3 in Nov 1–30, or 0 without any.
  */
-export const fixedExpensesTotal = (period: Period, items: readonly FixedCharge[]): Minor =>
+export const periodTotal = (period: Period, items: readonly PlannedAmount[]): Minor =>
   items.reduce((total, item) => total + periodAmount(period, item), 0);

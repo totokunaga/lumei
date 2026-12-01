@@ -4,7 +4,7 @@ import { type PeriodRecords, progressChart } from '@/domain/calculations';
 // A USD period of 4 days with a budget of $100.00: Nov 1 – Nov 4, today Nov 2.
 const records: PeriodRecords = {
   period: { start: '2026-11-01', end: '2026-11-04' },
-  income: [20_000],
+  income: [{ amount: 20_000, repeat: null }],
   fixedExpenses: [{ amount: 5_000, repeat: null }],
   savingTarget: 5_000,
   expenses: [

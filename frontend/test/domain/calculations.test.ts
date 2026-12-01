@@ -22,7 +22,7 @@ const expense = (date: string, amount: number, isBigPurchase = false): Expense =
 // The worked example in the business requirements: `26Nov` on Oct 29, 2026, in JPY.
 const workedExample: PeriodRecords = {
   period: { start: '2026-10-25', end: '2026-11-24' },
-  income: [640_808],
+  income: [{ amount: 640_808, repeat: null }],
   fixedExpenses: [50_000, 15_000, 5_577].map((amount) => ({ amount, repeat: null })),
   savingTarget: 400_000,
   expenses: [
@@ -39,9 +39,19 @@ const today = '2026-10-29';
 // A USD period of 10 days with a budget of $100.00 (10,000 cents).
 const usd = (expenses: Expense[]): PeriodRecords => ({
   period: { start: '2026-11-01', end: '2026-11-10' },
-  income: [20_000],
+  income: [{ amount: 20_000, repeat: null }],
   fixedExpenses: [{ amount: 5_000, repeat: null }],
   savingTarget: 5_000,
+  expenses,
+});
+
+// November, with a salary of ¥100,000 every 2 weeks from Nov 3: paid Nov 3
+// and Nov 17, so ¥200,000 in the period (BR-INC-07, BR-CALC-11).
+const fortnightlySalary = (expenses: Expense[]): PeriodRecords => ({
+  period: { start: '2026-11-01', end: '2026-11-30' },
+  income: [{ amount: 100_000, repeat: { every: 2, unit: 'week', from: '2026-11-03' } }],
+  fixedExpenses: [{ amount: 50_000, repeat: null }],
+  savingTarget: 30_000,
   expenses,
 });
 
@@ -81,6 +91,28 @@ describe('spendingBudget (BR-CALC-02, BR-CALC-11)', () => {
     const records = { ...workedExample, fixedExpenses: [...workedExample.fixedExpenses, ...extra] };
 
     expect(spendingBudget(records)).toBe(expected);
+  });
+});
+
+describe('spendingBudget with repeating income (BR-CALC-02, BR-CALC-11)', () => {
+  it.each<{ name: string; income: PeriodRecords['income']; expected: number }>([
+    {
+      name: 'a salary every 2 weeks at each of its 2 paydays in the period',
+      income: fortnightlySalary([]).income,
+      expected: 120_000,
+    },
+    {
+      name: 'an item without a repeat once',
+      income: [{ amount: 100_000, repeat: null }],
+      expected: 20_000,
+    },
+    {
+      name: 'nothing for an item first paid after the period ends',
+      income: [{ amount: 100_000, repeat: { every: 1, unit: 'month', from: '2026-12-25' } }],
+      expected: -80_000,
+    },
+  ])('counts $name', ({ income, expected }) => {
+    expect(spendingBudget({ ...fortnightlySalary([]), income })).toBe(expected);
   });
 });
 
@@ -244,6 +276,11 @@ describe('periodResult (BR-CALC-07)', () => {
       records: usd([expense('2026-11-01', 16_000)]),
       expected: { saved: -1_000, targetMet: false },
     },
+    {
+      name: 'every payday of a repeating income counted (BR-CALC-11)',
+      records: fortnightlySalary([expense('2026-11-05', 10_000)]),
+      expected: { saved: 140_000, targetMet: true },
+    },
   ])('returns $name', ({ records, expected }) => {
     expect(periodResult(records)).toEqual(expected);
   });
@@ -386,6 +423,20 @@ describe('periodSummary (BR-CALC-08, BR-DSH-03)', () => {
       },
     },
     {
+      name: 'a repeating income at its amount for the period (BR-CALC-11)',
+      records: fortnightlySalary([expense('2026-11-05', 10_000)]),
+      today: '2026-11-15',
+      expected: {
+        income: 200_000,
+        fixedExpenses: 50_000,
+        savingTarget: 30_000,
+        budget: 120_000,
+        spentToDate: 10_000,
+        budgetLeft: 110_000,
+        daysLeft: 16,
+      },
+    },
+    {
       name: 'a negative budget left once the period is overspent',
       records: usd([expense('2026-11-01', 6_000, true), expense('2026-11-02', 4_500)]),
       today: '2026-11-02',
@@ -440,7 +491,7 @@ describe('progressChart (BR-CALC-05, BR-CALC-06)', () => {
     // 4 days, a $30.00 big purchase on the second day, and $10.00 spent on the third.
     const records: PeriodRecords = {
       period: { start: '2026-11-01', end: '2026-11-04' },
-      income: [4_000],
+      income: [{ amount: 4_000, repeat: null }],
       fixedExpenses: [],
       savingTarget: 0,
       expenses: [expense('2026-11-02', 3_000, true), expense('2026-11-03', 1_000)],

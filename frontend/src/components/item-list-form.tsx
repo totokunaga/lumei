@@ -37,18 +37,13 @@ import { ReorderableList } from './reorderable-list';
 import { SetupStep } from './setup-step';
 import { TextField } from './text-field';
 
-/**
- * An item as the form returns it: amounts in minor units, an empty note as
- * null. `id` is the stored item's, kept through the form; unset for an item
- * added in it.
- */
+/** An item as the form returns it: amounts in minor units, an empty note as null. */
 export interface ListItem {
-  id?: string;
   name: string;
   amount: Minor;
   note: string | null;
-  /** Its repeat, only with `repeats` (BR-INC-07): null for once in each period. */
-  repeat?: Repeat | null;
+  /** Its repeat (BR-INC-07): null for once in each period. */
+  repeat: Repeat | null;
 }
 
 /** Props of `ItemListForm`. */
@@ -58,15 +53,14 @@ interface ItemListFormProps {
   addLabel: string;
   /** An example name for the first row, e.g. "Salary". */
   placeholder: string;
-  /** Adds an optional note to each item, as fixed expenses have (BR-INC-02). */
-  withNote: boolean;
   /**
-   * Adds a repeat to each item, as fixed expenses have (BR-INC-07), counting
-   * each item as often as it is charged in `period`, the period the items
-   * are for. A new repeat's first charge is `today` when the period contains
-   * it, and the period's first day otherwise.
+   * The period the items are for, in which each counts as often as it is
+   * paid or charged (BR-INC-07, BR-CALC-11), today, and whether the items
+   * are paid (income) or charged (fixed expenses). A new repeat's first date
+   * is `today` when the period contains it, and the period's first day
+   * otherwise.
    */
-  repeats?: { period: Period; today: IsoDate };
+  repeats: { period: Period; today: IsoDate; counts: 'payments' | 'charges' };
   currency: CurrencyCode;
   initial: ListItem[];
   onSubmit: (items: ListItem[]) => void;
@@ -74,30 +68,16 @@ interface ItemListFormProps {
   onSkip?: () => void;
   /** Opened from the confirm step to change the items; see `SetupStep`. */
   editing?: boolean;
-  /** The primary button's label, e.g. "Save"; see `SetupStep`. */
-  continueLabel?: string;
-  /** Shows a close button; see `SetupStep`. */
-  onClose?: () => void;
 }
 
 /** A row as typed: every field is text until the form is submitted. */
 interface Row {
-  /** The stored item's ID; empty for a row added in the form. */
-  id: string;
   name: string;
   amount: string;
   note: string;
-  /** Its repeat (BR-INC-07); its first charge is empty without `repeats`. */
+  /** Its repeat (BR-INC-07). */
   repeat: RepeatDraft;
 }
-
-const emptyRow: Row = {
-  id: '',
-  name: '',
-  amount: '',
-  note: '',
-  repeat: repeatDraft(null, ''),
-};
 
 /**
  * Checks whether a row has nothing typed in it, so it can be left out rather
@@ -118,7 +98,6 @@ const formSchema = (currency: CurrencyCode) =>
     items: z.array(
       z
         .object({
-          id: z.string(),
           name: z.string(),
           amount: z.string(),
           note: z.string(),
@@ -144,7 +123,7 @@ const formSchema = (currency: CurrencyCode) =>
 /**
  * Renders a setup step that edits a list of named amounts, e.g. income or
  * fixed expenses (BR-INC-01, BR-INC-02): one card per item with a name, an
- * amount, and optionally a note and a repeat (BR-INC-07), a button to add
+ * amount, an optional note, and a repeat (BR-INC-07), a button to add
  * another, a remove button per item, and the running total, each repeating
  * item as often as it is charged in the period. Cards slide in when added and fade out when
  * removed. With two items or more, "Reorder" turns the cards into rows the
@@ -157,20 +136,17 @@ export function ItemListForm({
   description,
   addLabel,
   placeholder,
-  withNote,
   repeats,
   currency,
   initial,
   onSubmit,
   onSkip,
   editing,
-  continueLabel,
-  onClose,
 }: ItemListFormProps) {
   const { t, i18n } = useTranslation();
   const schema = useMemo(() => formSchema(currency), [currency]);
-  const firstCharge = repeats ? defaultFirstCharge(repeats.period, repeats.today) : '';
-  const blankRow: Row = { ...emptyRow, repeat: repeatDraft(null, firstCharge) };
+  const firstCharge = defaultFirstCharge(repeats.period, repeats.today);
+  const blankRow: Row = { name: '', amount: '', note: '', repeat: repeatDraft(null, firstCharge) };
   const {
     control,
     handleSubmit,
@@ -181,11 +157,10 @@ export function ItemListForm({
       items:
         initial.length > 0
           ? initial.map((item) => ({
-              id: item.id ?? '',
               name: item.name,
               amount: amountToText(item.amount, currency),
               note: item.note ?? '',
-              repeat: repeatDraft(item.repeat ?? null, firstCharge),
+              repeat: repeatDraft(item.repeat, firstCharge),
             }))
           : [blankRow],
     },
@@ -215,7 +190,7 @@ export function ItemListForm({
     (sum, row) =>
       sum +
       (parseAmount(row.amount, currency, { allowZero: true }) ?? 0) *
-        (repeats ? chargesIn(repeats.period, readRepeat(row.repeat)) : 1),
+        chargesIn(repeats.period, readRepeat(row.repeat)),
     0,
   );
   const example = amountToText(CURRENCY_EXAMPLE, currency);
@@ -226,11 +201,10 @@ export function ItemListForm({
       items
         .filter((row) => !isBlank(row))
         .map((row) => ({
-          ...(row.id ? { id: row.id } : {}),
           name: row.name.trim(),
           amount: parseAmount(row.amount, currency, { allowZero: true }) ?? 0,
           note: row.note.trim() || null,
-          ...(repeats ? { repeat: readRepeat(row.repeat) } : {}),
+          repeat: readRepeat(row.repeat),
         })),
     ),
   );
@@ -242,8 +216,6 @@ export function ItemListForm({
       onContinue={() => void submit()}
       onSkip={onSkip}
       editing={editing}
-      continueLabel={continueLabel}
-      onClose={onClose}
       footer={
         <CountingText
           value={total}
@@ -366,45 +338,42 @@ export function ItemListForm({
                 />
               )}
             />
-            {withNote && (
-              <Controller
-                control={control}
-                name={`items.${index}.note`}
-                render={({ field: { value, onChange, onBlur } }) => (
-                  <TextField
-                    accessibilityLabel={t('setup.items.note')}
-                    value={value}
-                    onChangeText={onChange}
-                    onBlur={onBlur}
-                    placeholder={t('setup.items.note')}
-                    placeholderTextColor="#9CA3AF"
-                    className="min-h-12 rounded-2xl bg-gray-100 px-4 text-black dark:bg-gray-900 dark:text-white"
-                  />
-                )}
-              />
-            )}
-            {repeats && (
-              <Controller
-                control={control}
-                name={`items.${index}.repeat`}
-                render={({ field: { value, onChange } }) => (
-                  <RepeatFields
-                    value={value}
-                    onChange={onChange}
-                    amount={
-                      parseAmount(rows[index]?.amount ?? '', currency, { allowZero: true }) ?? 0
-                    }
-                    period={repeats.period}
-                    currency={currency}
-                    invalid={!!errors.items?.[index]?.repeat}
-                    accessibilityHint={t('setup.items.position', {
-                      n: index + 1,
-                      count: fields.length,
-                    })}
-                  />
-                )}
-              />
-            )}
+            <Controller
+              control={control}
+              name={`items.${index}.note`}
+              render={({ field: { value, onChange, onBlur } }) => (
+                <TextField
+                  accessibilityLabel={t('setup.items.note')}
+                  value={value}
+                  onChangeText={onChange}
+                  onBlur={onBlur}
+                  placeholder={t('setup.items.note')}
+                  placeholderTextColor="#9CA3AF"
+                  className="min-h-12 rounded-2xl bg-gray-100 px-4 text-black dark:bg-gray-900 dark:text-white"
+                />
+              )}
+            />
+            <Controller
+              control={control}
+              name={`items.${index}.repeat`}
+              render={({ field: { value, onChange } }) => (
+                <RepeatFields
+                  value={value}
+                  onChange={onChange}
+                  amount={
+                    parseAmount(rows[index]?.amount ?? '', currency, { allowZero: true }) ?? 0
+                  }
+                  period={repeats.period}
+                  currency={currency}
+                  counts={repeats.counts}
+                  invalid={!!errors.items?.[index]?.repeat}
+                  accessibilityHint={t('setup.items.position', {
+                    n: index + 1,
+                    count: fields.length,
+                  })}
+                />
+              )}
+            />
             {rowError(errors.items?.[index]) && (
               <ErrorText className="px-1 text-sm text-red-500">
                 {t(`setup.errors.${rowError(errors.items?.[index])!}`, { example: exampleText })}

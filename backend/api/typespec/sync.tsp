@@ -75,6 +75,22 @@ model PeriodRow {
   @example("2026-11-24") end_date: string;
 }
 
+/**
+ * How a period's item repeats (BR-INC-07). The three fields are all set, or
+ * all null for an item counted once in each period. Older app versions leave
+ * them out.
+ */
+model RepeatColumns {
+  /** How many `repeat_unit`s apart its charges or payments are, 1 to 99. */
+  @example(2) repeat_every?: int32 | null;
+
+  /** The unit of `repeat_every`. */
+  repeat_unit?: "day" | "week" | "month" | null;
+
+  /** The date of the first charge or payment, `YYYY-MM-DD`. */
+  @example("2026-11-03") repeat_from?: string | null;
+}
+
 /** An income item of a period (BR-INC-01). */
 model IncomeRow {
   table: "incomes";
@@ -83,8 +99,19 @@ model IncomeRow {
   @example("Salary") name: string;
   @example(640808) amount: int64;
 
+  /** An optional note, e.g. "after tax", or null. Older app versions leave it out. */
+  @example("After tax") note?: string | null;
+
   /** Display order in the period, from 0. */
   position: int32;
+
+  ...RepeatColumns;
+
+  /**
+   * Its icon, one emoji, never empty (BR-INC-01). Null shows the default 💰.
+   * Older app versions leave it out.
+   */
+  @example("💼") icon?: string | null;
 }
 
 /** A fixed expense item of a period (BR-INC-02). */
@@ -99,18 +126,7 @@ model FixedExpenseRow {
   /** Display order in the period, from 0. */
   position: int32;
 
-  /**
-   * How many `repeat_unit`s apart its charges are, 1 to 99 (BR-INC-07). The
-   * three `repeat_` fields are all set, or all null for a fixed expense
-   * charged once in each period. Older app versions leave them out.
-   */
-  @example(2) repeat_every?: int32 | null;
-
-  /** The unit of `repeat_every` (BR-INC-07). */
-  repeat_unit?: "day" | "week" | "month" | null;
-
-  /** The date of the first charge, `YYYY-MM-DD` (BR-INC-07). */
-  @example("2026-11-03") repeat_from?: string | null;
+  ...RepeatColumns;
 
   /**
    * Its icon, one emoji, never empty (BR-INC-02). Null shows the default 💰.

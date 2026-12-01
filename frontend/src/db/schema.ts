@@ -67,14 +67,25 @@ export const periods = sqliteTable('periods', {
   endDate: text('end_date').notNull(),
 });
 
-/** Income items of a period (BR-INC-01). Amounts are in minor units (BR-NFR-06). */
+/**
+ * Income items of a period (BR-INC-01, BR-INC-07). Amounts are in minor
+ * units (BR-NFR-06), of one payment.
+ */
 export const incomes = sqliteTable('incomes', {
   ...syncColumns(),
   periodId: text('period_id').notNull(),
   name: text('name').notNull(),
   amount: integer('amount').notNull(),
+  /** An optional note, e.g. "After tax"; null when empty. */
+  note: text('note'),
   /** Display order in the period, from 0. */
   position: integer('position').notNull(),
+  /** Its repeat (BR-INC-07), as a fixed expense's: all three null for once in each period. */
+  repeatEvery: integer('repeat_every'),
+  repeatUnit: text('repeat_unit'),
+  repeatFrom: text('repeat_from'),
+  /** Its icon, one emoji (BR-INC-01), or null for the default 💰 (`itemIcon`). */
+  icon: text('icon'),
 });
 
 /** Fixed expense items of a period (BR-INC-02, BR-INC-07). Amounts are in minor units, of one charge. */
@@ -94,7 +105,7 @@ export const fixedExpenses = sqliteTable('fixed_expenses', {
   repeatEvery: integer('repeat_every'),
   repeatUnit: text('repeat_unit'),
   repeatFrom: text('repeat_from'),
-  /** Its icon, one emoji (BR-INC-02), or null for the default 💰 (`fixedExpenseIcon`). */
+  /** Its icon, one emoji (BR-INC-02), or null for the default 💰 (`itemIcon`). */
   icon: text('icon'),
 });
 

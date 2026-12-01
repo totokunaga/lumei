@@ -94,15 +94,23 @@ type incomeModel struct {
 	bun.BaseModel `bun:"table:incomes"`
 	syncBase
 
-	PeriodID string `bun:"period_id"`
-	Name     string `bun:"name"`
-	Amount   int64  `bun:"amount"`
-	Position int    `bun:"position"`
+	PeriodID    string  `bun:"period_id"`
+	Name        string  `bun:"name"`
+	Amount      int64   `bun:"amount"`
+	Note        *string `bun:"note"`
+	Position    int     `bun:"position"`
+	RepeatEvery *int    `bun:"repeat_every"`
+	RepeatUnit  *string `bun:"repeat_unit"`
+	// RepeatFrom is a date column, or null.
+	RepeatFrom *time.Time `bun:"repeat_from,type:date"`
+	Icon       *string    `bun:"icon"`
 }
 
 func (m *incomeModel) record() application.SyncRecord {
 	return application.IncomeRecord{
-		PeriodID: m.PeriodID, Name: m.Name, Amount: m.Amount, Position: m.Position,
+		PeriodID: m.PeriodID, Name: m.Name, Amount: m.Amount, Note: m.Note, Position: m.Position,
+		RepeatEvery: m.RepeatEvery, RepeatUnit: m.RepeatUnit, RepeatFrom: formatOptionalDate(m.RepeatFrom),
+		Icon: m.Icon,
 	}
 }
 
@@ -239,8 +247,14 @@ func toModel(row application.SyncRow, userID uuid.UUID, seq int64) (syncModel, e
 		}
 		return &periodModel{syncBase: base, StartDate: start, EndDate: end}, nil
 	case application.IncomeRecord:
+		repeatFrom, err := parseOptionalDate(r.RepeatFrom)
+		if err != nil {
+			return nil, err
+		}
 		return &incomeModel{
-			syncBase: base, PeriodID: r.PeriodID, Name: r.Name, Amount: r.Amount, Position: r.Position,
+			syncBase: base, PeriodID: r.PeriodID, Name: r.Name, Amount: r.Amount, Note: r.Note,
+			Position: r.Position, RepeatEvery: r.RepeatEvery, RepeatUnit: r.RepeatUnit,
+			RepeatFrom: repeatFrom, Icon: r.Icon,
 		}, nil
 	case application.FixedExpenseRecord:
 		repeatFrom, err := parseOptionalDate(r.RepeatFrom)

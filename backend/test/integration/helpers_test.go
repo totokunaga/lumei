@@ -792,12 +792,23 @@ func periodSyncRow(id string, updatedAt int64) syncRow {
 	}
 }
 
-// incomeSyncRow builds an income row of a period.
+// incomeSyncRow builds an income row of a period, paid once in each period.
+// It leaves the note, the repeat fields, and the icon out, as older app
+// versions do.
 func incomeSyncRow(id, periodID string, updatedAt int64) syncRow {
 	return syncRow{
 		"table": "incomes", "id": id, "updated_at": updatedAt, "deleted_at": nil,
 		"period_id": periodID, "name": "Salary", "amount": 640808, "position": 0,
 	}
+}
+
+// repeatingIncomeSyncRow builds an income row of a period paid every 2 weeks
+// from Nov 3, with a note (BR-INC-07).
+func repeatingIncomeSyncRow(id, periodID string, updatedAt int64) syncRow {
+	return incomeSyncRow(id, periodID, updatedAt).with(syncRow{
+		"amount": 100000, "note": "After tax",
+		"repeat_every": 2, "repeat_unit": "week", "repeat_from": "2026-11-03",
+	})
 }
 
 // fixedExpenseSyncRow builds a fixed expense row of a period, charged once in

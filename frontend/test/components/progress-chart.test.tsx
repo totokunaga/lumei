@@ -9,7 +9,7 @@ import i18n from '@/i18n';
 // A yen period of 10 days with a budget of ¥100,000: the limit is ¥10,000 a day.
 const records = (spent: number): PeriodRecords => ({
   period: { start: '2026-11-01', end: '2026-11-10' },
-  income: [200_000],
+  income: [{ amount: 200_000, repeat: null }],
   fixedExpenses: [{ amount: 50_000, repeat: null }],
   savingTarget: 50_000,
   expenses: [{ date: '2026-11-03', amount: spent, isBigPurchase: false }],

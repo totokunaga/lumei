@@ -56,8 +56,8 @@ interface RecordSheetProps {
   /** The fields above the amount, e.g. a fixed expense's icon and name; unset to lead with the amount. */
   lead?: ReactNode;
   amount: SheetAmount;
-  /** The fields under the amount. */
-  children: ReactNode;
+  /** The fields under the amount; unset when the amount is the last field. */
+  children?: ReactNode;
   /** Says that saving or deleting failed, above the Save button; unset otherwise. */
   failed?: string;
   canSave: boolean;

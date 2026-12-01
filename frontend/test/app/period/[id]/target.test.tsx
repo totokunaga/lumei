@@ -1,13 +1,11 @@
-// The editors of a period's income and saving target, opened from the
-// period's summary sheet (BR-INC-01, BR-INC-03 to BR-INC-05, BR-TGT-01 to
-// BR-TGT-03). Fixed expenses have their own list: see fixed-expenses.test.tsx.
+// The editor of a period's saving target, opened from the period's summary
+// sheet (BR-TGT-01 to BR-TGT-03). Planned income and fixed expenses have their
+// own lists: see income.test.tsx and fixed-expenses.test.tsx.
 import { fireEvent, screen } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { renderRouter } from 'expo-router/testing-library';
 
 import { useAuth } from '@/auth/store';
-import { database } from '@/db/client';
-import { readPeriodItems, readPeriodOn } from '@/db/records';
 import { useLocalData } from '@/db/store';
 import i18n from '@/i18n';
 
@@ -42,7 +40,7 @@ const expectAllowance = async (amount: string) => {
   expect(await screen.findByLabelText(new RegExp(`Daily allowance: ${amount}`))).toBeOnTheScreen();
 };
 
-describe('Period budget editors (BR-INC-01, BR-TGT-01)', () => {
+describe('Period saving target editor (BR-TGT-01)', () => {
   beforeAll(() => i18n.changeLanguage('en'));
   beforeEach(() => {
     jest.useFakeTimers({ now: NOW, doNotFake: [...TIMERS] });
@@ -50,60 +48,6 @@ describe('Period budget editors (BR-INC-01, BR-TGT-01)', () => {
     useLocalData.setState({ status: 'closed', userId: null, setupCompleted: false });
   });
   afterEach(() => jest.useRealTimers());
-
-  it.each([
-    {
-      name: 'income, and today’s allowance follows',
-      row: 'Planned income: ¥300,000',
-      title: 'Planned income',
-      amount: '330000',
-      after: 'Planned income: ¥330,000',
-      allowance: '¥11,250',
-    },
-  ])('edits the period’s $name', async ({ row, title, amount, after, allowance }) => {
-    await openSummary();
-
-    await fireEvent.press(screen.getByLabelText(row));
-    expect(await screen.findByText(title)).toBeOnTheScreen();
-    expect(screen.getByText(/^For Nov 1 – Nov 30\./)).toBeOnTheScreen();
-    await fireEvent.changeText(screen.getByLabelText('Amount'), amount);
-    await fireEvent.press(screen.getByText('Save'));
-
-    expect(await screen.findByLabelText(after)).toBeOnTheScreen();
-    // Saving returns to the summary (BR-DSH-03).
-    expect(screen).toHavePathname(expect.stringMatching(/^\/period\/[^/]+\/summary$/));
-    await expectAllowance(allowance);
-  });
-
-  it('reorders the items, and saves them in the new order (BR-INC-05)', async () => {
-    await openSummary();
-    await fireEvent.press(screen.getByLabelText('Planned income: ¥300,000'));
-    expect(await screen.findByText('Planned income')).toBeOnTheScreen();
-    // One item has nothing to reorder.
-    expect(screen.queryByRole('button', { name: 'Reorder' })).toBeNull();
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Add income' }));
-    await fireEvent.changeText(screen.getAllByLabelText('Name')[1], 'Bonus');
-    await fireEvent.changeText(screen.getAllByLabelText('Amount')[1], '20000');
-    await fireEvent.press(screen.getByRole('button', { name: 'Reorder' }));
-    expect(screen.getByText('Drag ≡ to change the order.')).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: 'Add income' })).toBeNull();
-    await fireEvent(screen.getByLabelText('Bonus'), 'accessibilityAction', {
-      nativeEvent: { actionName: 'moveUp' },
-    });
-    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
-    // The cards are back, in the new order.
-    expect(screen.getAllByLabelText('Name').map((field) => field.props.value)).toEqual([
-      'Bonus',
-      'Salary',
-    ]);
-    await fireEvent.press(screen.getByText('Save'));
-
-    expect(await screen.findByLabelText('Planned income: ¥320,000')).toBeOnTheScreen();
-    const db = database();
-    const items = readPeriodItems(db, readPeriodOn(db, '2026-11-15')!.id);
-    expect(items?.incomes.map((item) => item.name)).toEqual(['Bonus', 'Salary']);
-  });
 
   it('sets the saving target, and today’s allowance updates at once (BR-TGT-02)', async () => {
     await openSummary();
@@ -134,10 +78,10 @@ describe('Period budget editors (BR-INC-01, BR-TGT-01)', () => {
   it('closes without saving', async () => {
     await openSummary();
 
-    await fireEvent.press(screen.getByLabelText('Planned income: ¥300,000'));
-    await fireEvent.changeText(await screen.findByLabelText('Amount'), '1');
+    await fireEvent.press(screen.getByLabelText('Saving target: ¥50,000'));
+    await fireEvent.changeText(await screen.findByLabelText('Saving target'), '1');
     await fireEvent.press(screen.getByLabelText('Close'));
 
-    expect(await screen.findByLabelText('Planned income: ¥300,000')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Saving target: ¥50,000')).toBeOnTheScreen();
   });
 });

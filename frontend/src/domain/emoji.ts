@@ -1,15 +1,16 @@
-// Emoji the user types: a category's (BR-CAT-02) and a fixed expense's icon (BR-INC-02).
+// Emoji the user types: a category's (BR-CAT-02) and a period item's icon, a
+// planned income item's (BR-INC-01) or a fixed expense's (BR-INC-02).
 
-/** The icon of a fixed expense the user hasn't given one (BR-INC-02). */
-export const DEFAULT_FIXED_EXPENSE_ICON = '💰';
+/** The icon of a planned income item or fixed expense the user hasn't given one (BR-INC-01, BR-INC-02). */
+export const DEFAULT_ITEM_ICON = '💰';
 
 /**
- * Works out the icon a fixed expense shows: its own, or 💰 without one
- * (BR-INC-02).
+ * Works out the icon a planned income item or fixed expense shows: its own,
+ * or 💰 without one (BR-INC-01, BR-INC-02).
  * @param icon The stored icon, null when none was chosen or it was cleared.
  * @returns The emoji to show, e.g. "🏠", or "💰" for null.
  */
-export const fixedExpenseIcon = (icon: string | null): string => icon ?? DEFAULT_FIXED_EXPENSE_ICON;
+export const itemIcon = (icon: string | null): string => icon ?? DEFAULT_ITEM_ICON;
 
 /**
  * The emoji sequences `pickEmoji` finds: a flag (two regional indicators), a
@@ -31,7 +32,7 @@ const EMOJI = (() => {
 
 /**
  * Picks an emoji from what was typed into an emoji field, a category's
- * (BR-CAT-02) or a fixed expense's icon (BR-INC-02): the last emoji in it,
+ * (BR-CAT-02) or a period item's icon (BR-INC-01, BR-INC-02): the last emoji in it,
  * so typing another one replaces it.
  * @returns The emoji, e.g. "☕" for "a☕", or null if there is none.
  */

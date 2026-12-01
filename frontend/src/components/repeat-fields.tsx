@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import Animated, { FadeOut, ReduceMotion } from 'react-native-reanimated';
@@ -19,7 +20,7 @@ import { riseIn } from './motion';
 import { SelectRow } from './select-row';
 import { TextField } from './text-field';
 
-/** A fixed expense's repeat as typed in its fields (BR-INC-07): the N stays text until it is saved. */
+/** An item's repeat as typed in its fields (BR-INC-07): the N stays text until it is saved. */
 export interface RepeatDraft {
   /** `'none'` for once a period, or the unit of "every N units". */
   unit: 'none' | RepeatUnit;
@@ -68,15 +69,38 @@ export const readRepeat = (draft: RepeatDraft): Repeat | null =>
 export const isInvalidRepeat = (draft: RepeatDraft): boolean =>
   draft.unit !== 'none' && readRepeat(draft) === null;
 
+/**
+ * Says how a repeat repeats, for a line under an item's name (BR-INC-07).
+ * @returns e.g. "Weekly" for every week, "Every 2 weeks" for more, or null
+ *   for once a period.
+ */
+export const repeatSummary = (t: TFunction, repeat: Repeat | null): string | null =>
+  !repeat
+    ? null
+    : repeat.every === 1
+      ? t(`setup.items.repeat.${repeat.unit}`)
+      : t(`setup.items.repeat.everyCount.${repeat.unit}`, { count: repeat.every });
+
+/**
+ * What a repeat's first date and an empty period are called: an income
+ * item's payments (BR-INC-01), or a fixed expense's charges (BR-INC-02).
+ */
+const COUNTED = {
+  payments: { from: 'setup.items.repeat.firstPayment', none: 'setup.items.repeat.notPaid' },
+  charges: { from: 'setup.items.repeat.from', none: 'setup.items.repeat.none' },
+} as const;
+
 /** Props of `RepeatFields`. */
 interface RepeatFieldsProps {
   value: RepeatDraft;
   onChange: (draft: RepeatDraft) => void;
   /** One charge, in minor units, for what the period's charges come to. */
   amount: Minor;
-  /** The period the fixed expense is for, whose charges the hint counts. */
+  /** The period the item is for, whose payments or charges the hint counts. */
   period: Period;
   currency: CurrencyCode;
+  /** Whether the item is paid, as income is, or charged, as a fixed expense is. */
+  counts: keyof typeof COUNTED;
   /** Shows the N in the error color. */
   invalid: boolean;
   /** Says which item the N belongs to where several share a screen, e.g. "Item 2 of 3" (BR-NFR-07). */
@@ -84,10 +108,10 @@ interface RepeatFieldsProps {
 }
 
 /**
- * Renders a fixed expense's repeat (BR-INC-07): "Repeats", with "Once a
- * period" or a unit, and for a repeating one its N, e.g. "Every 2 weeks",
- * its first charge, and how often it is charged in the period with what
- * that comes to, e.g. "4 times this period: ¥2,000" (BR-CALC-11).
+ * Renders an item's repeat (BR-INC-07): "Repeats", with "Once a period" or a
+ * unit, and for a repeating one its N, e.g. "Every 2 weeks", its first
+ * payment or charge, and how often it is paid or charged in the period with
+ * what that comes to, e.g. "4 times this period: ¥2,000" (BR-CALC-11).
  */
 export function RepeatFields({
   value,
@@ -95,10 +119,12 @@ export function RepeatFields({
   amount,
   period,
   currency,
+  counts,
   invalid,
   accessibilityHint,
 }: RepeatFieldsProps) {
   const { t, i18n } = useTranslation();
+  const texts = COUNTED[counts];
   const repeat = readRepeat(value);
   const charges = repeat && chargesIn(period, repeat);
 
@@ -146,11 +172,11 @@ export function RepeatFields({
           </View>
           <View className="min-h-14 flex-row items-center justify-between gap-3 rounded-2xl bg-gray-100 py-1 pl-4 pr-2 dark:bg-gray-900">
             <Text className="text-base font-medium text-gray-500 dark:text-gray-400">
-              {t('setup.items.repeat.from')}
+              {t(texts.from)}
             </Text>
             <DateTimeField
               mode="date"
-              label={t('setup.items.repeat.from')}
+              label={t(texts.from)}
               value={noonOf(value.from)}
               onChange={(moment) => onChange({ ...value, from: localToday(new Date(moment)) })}
             />
@@ -158,7 +184,7 @@ export function RepeatFields({
           {charges !== null && (
             <Text className="px-1 text-sm text-gray-500 dark:text-gray-400">
               {charges === 0
-                ? t('setup.items.repeat.none')
+                ? t(texts.none)
                 : t('setup.items.repeat.charges', {
                     count: charges,
                     amount: formatMoney(amount * charges, currency, i18n.language),

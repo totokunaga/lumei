@@ -1,6 +1,6 @@
-// Deleting an expense (BR-EXP-06), extra income (BR-INC-06), or a fixed
-// expense (BR-INC-02) with a few seconds to undo it, from its edit sheet or,
-// for the first two, by swiping its row.
+// Deleting an expense (BR-EXP-06), extra income (BR-INC-06), a planned
+// income item (BR-INC-01), or a fixed expense (BR-INC-02) with a few seconds
+// to undo it, from its edit sheet or, for the first two, by swiping its row.
 import * as Haptics from 'expo-haptics';
 
 import { type Database, database } from '@/db/client';
@@ -9,9 +9,11 @@ import {
   deleteExpense,
   deleteExtraIncome,
   deleteFixedExpense,
+  deleteIncome,
   restoreExpense,
   restoreExtraIncome,
   restoreFixedExpense,
+  restoreIncome,
 } from '@/db/records';
 
 import { offerUndo } from './undo-banner';
@@ -57,3 +59,9 @@ export const deleteIncomeWithUndo = withUndo(deleteExtraIncome, restoreExtraInco
  * in its place (`restoreFixedExpense`); see `withUndo`.
  */
 export const deleteFixedExpenseWithUndo = withUndo(deleteFixedExpense, restoreFixedExpense);
+
+/**
+ * Deletes a planned income item, not extra income, with a few seconds to
+ * undo it, which puts it back in its place (`restoreIncome`); see `withUndo`.
+ */
+export const deletePlannedIncomeWithUndo = withUndo(deleteIncome, restoreIncome);

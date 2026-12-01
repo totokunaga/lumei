@@ -8,6 +8,8 @@ import m0003 from './0003_next_period_end.sql';
 import m0004 from './0004_extra_incomes.sql';
 import m0005 from './0005_fixed_expense_repeat.sql';
 import m0006 from './0006_fixed_expense_icon.sql';
+import m0007 from './0007_income_note_repeat.sql';
+import m0008 from './0008_income_icon.sql';
 
   export default {
     journal,
@@ -18,7 +20,9 @@ m0002,
 m0003,
 m0004,
 m0005,
-m0006
+m0006,
+m0007,
+m0008
     }
   }
   

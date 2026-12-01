@@ -10,7 +10,7 @@ import { SetupStep } from '@/components/setup-step';
 import { localToday } from '@/domain/date';
 import { formatMoney, type Minor } from '@/domain/money';
 import { formatPeriodLabel, periodContaining } from '@/domain/period';
-import { fixedExpensesTotal } from '@/domain/repeat';
+import { periodTotal } from '@/domain/repeat';
 import { currentLanguage } from '@/i18n';
 import { useDraftBudget } from '@/setup/budget';
 import { useSetupDraft } from '@/setup/draft';
@@ -37,10 +37,10 @@ export default function ConfirmStep() {
   useFocusEffect(useCallback(() => setViews((n) => n + 1), []));
   const currency = draft.currency ?? 'USD';
   const money = (amount: Minor) => formatMoney(amount, currency, i18n.language);
-  const sum = (items: { amount: Minor }[]) => items.reduce((total, item) => total + item.amount, 0);
   const period = periodContaining(localToday(), draft.periodStartDay);
-  // Each fixed expense as often as it is charged in the first period (BR-CALC-11).
-  const fixedTotal = fixedExpensesTotal(period, draft.fixedExpenses);
+  // Each item as often as it is paid or charged in the first period (BR-CALC-11).
+  const incomeTotal = periodTotal(period, draft.incomes);
+  const fixedTotal = periodTotal(period, draft.fixedExpenses);
 
   // `amount` is set for the rows showing one, which count to a changed amount
   // on coming back from editing it; `value` is what the row says when settled.
@@ -63,8 +63,8 @@ export default function ConfirmStep() {
     {
       step: '/setup/income',
       label: t('setup.confirm.income'),
-      value: draft.incomes.length > 0 ? money(sum(draft.incomes)) : t('setup.confirm.notSet'),
-      amount: draft.incomes.length > 0 ? sum(draft.incomes) : undefined,
+      value: draft.incomes.length > 0 ? money(incomeTotal) : t('setup.confirm.notSet'),
+      amount: draft.incomes.length > 0 ? incomeTotal : undefined,
     },
     {
       step: '/setup/fixed-expenses',

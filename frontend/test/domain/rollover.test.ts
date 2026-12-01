@@ -5,7 +5,9 @@ const derivedId = (...parts: string[]) => parts.join('/');
 
 const october: PeriodRows = {
   period: { id: 'p-oct', startDate: '2026-10-25', endDate: '2026-11-24' },
-  incomes: [{ id: 'salary', periodId: 'p-oct', name: 'Salary', amount: 640_808, position: 0 }],
+  incomes: [
+    { id: 'salary', periodId: 'p-oct', name: 'Salary', amount: 640_808, note: 'After tax', position: 0, icon: '💼', repeatEvery: 2, repeatUnit: 'week', repeatFrom: '2026-10-30' },
+  ],
   fixedExpenses: [
     { id: 'rent', periodId: 'p-oct', name: 'Rent', amount: 70_000, note: 'Due 27th', position: 0, icon: '🏠', repeatEvery: null, repeatUnit: null, repeatFrom: null },
     { id: 'gym', periodId: 'p-oct', name: 'Gym', amount: 500, note: null, position: 1, icon: null, repeatEvery: 2, repeatUnit: 'week', repeatFrom: '2026-10-27' },
@@ -28,7 +30,7 @@ describe('nextPeriods (BR-PER-03)', () => {
     expect(created.map((rows) => rows.period.startDate)).toEqual(starts);
   });
 
-  it('copies the income, fixed expenses with their icons (BR-INC-02) and repeats (BR-INC-07), and target, with IDs derived from what they copy', () => {
+  it('copies the income and fixed expenses with their notes, icons (BR-INC-01, BR-INC-02), and repeats (BR-INC-07), and target, with IDs derived from what they copy', () => {
     const [november] = nextPeriods(october, {
       userId: 'u',
       startDay: 25,
@@ -39,7 +41,7 @@ describe('nextPeriods (BR-PER-03)', () => {
     expect(november).toEqual({
       period: { id: 'u/period/2026-11-25', startDate: '2026-11-25', endDate: '2026-12-24' },
       incomes: [
-        { id: 'u/period/2026-11-25/salary', periodId: 'u/period/2026-11-25', name: 'Salary', amount: 640_808, position: 0 },
+        { id: 'u/period/2026-11-25/salary', periodId: 'u/period/2026-11-25', name: 'Salary', amount: 640_808, note: 'After tax', position: 0, icon: '💼', repeatEvery: 2, repeatUnit: 'week', repeatFrom: '2026-10-30' },
       ],
       fixedExpenses: [
         {

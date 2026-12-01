@@ -1,7 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo } from 'react';
 
-import { FixedExpenseForm } from '@/components/fixed-expense-form';
+import { PeriodItemForm } from '@/components/period-item-form';
 import { database } from '@/db/client';
 import { readPeriod } from '@/db/records';
 
@@ -13,5 +13,5 @@ import { readPeriod } from '@/db/records';
 export default function NewFixedExpenseScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const period = useMemo(() => readPeriod(database(), id), [id]);
-  return period ? <FixedExpenseForm period={period} /> : null;
+  return period ? <PeriodItemForm kind="fixedExpense" period={period} /> : null;
 }

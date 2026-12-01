@@ -187,6 +187,8 @@
     },
     "items": {
       "name": "Name",
+      "icon": "Icon",
+      "iconHint": "Type an emoji from the keyboard. Leave it empty for 💰.",
       "amount": "Amount",
       "note": "Note (optional)",
       "remove": "Remove {{name}}",
@@ -204,6 +206,11 @@
         "week": "Weekly",
         "month": "Monthly",
         "every": "Every",
+        "everyCount": {
+          "day": "Every {{count}} days",
+          "week": "Every {{count}} weeks",
+          "month": "Every {{count}} months"
+        },
         "interval": "Repeat interval",
         "unit": {
           "day_one": "day",
@@ -214,9 +221,11 @@
           "month_other": "months"
         },
         "from": "First charge",
+        "firstPayment": "First payment",
         "charges_one": "Once this period: {{amount}}",
         "charges_other": "{{count}} times this period: {{amount}}",
-        "none": "Not charged this period"
+        "none": "Not charged this period",
+        "notPaid": "Not paid this period"
       }
     },
     "income": {
@@ -332,7 +341,8 @@
     "undo": "Undo",
     "expenseDeleted": "Expense deleted",
     "incomeDeleted": "Income deleted",
-    "fixedExpenseDeleted": "Fixed expense deleted"
+    "fixedExpenseDeleted": "Fixed expense deleted",
+    "plannedIncomeDeleted": "Planned income deleted"
   },
   "income": {
     "title": "New income",
@@ -345,17 +355,20 @@
   "fixedExpense": {
     "title": "New fixed expense",
     "editTitle": "Edit fixed expense",
-    "icon": "Icon",
-    "iconHint": "Type an emoji from the keyboard. Leave it empty for 💰.",
-    "delete": "Delete fixed expense",
+    "delete": "Delete",
     "failed": "The fixed expense couldn't be saved. Try again.",
     "invalidAmount": "Enter an amount of 0 or more, with no more decimals than the currency has.",
     "empty": "No fixed expenses in this period.",
-    "every": {
-      "day": "Every {{count}} days",
-      "week": "Every {{count}} weeks",
-      "month": "Every {{count}} months"
-    }
+    "add": "Add"
+  },
+  "plannedIncome": {
+    "title": "New planned income",
+    "editTitle": "Edit planned income",
+    "delete": "Delete",
+    "add": "Add",
+    "failed": "The planned income couldn't be saved. Try again.",
+    "invalidAmount": "Enter an amount of 0 or more, with no more decimals than the currency has.",
+    "empty": "No planned income in this period."
   },
   "chart": {
     "title": "Spending chart",

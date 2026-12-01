@@ -1,7 +1,7 @@
 import { useSetupDraft } from '@/setup/draft';
 
 const amounts = {
-  incomes: [{ name: 'Salary', amount: 300_000 }],
+  incomes: [{ name: 'Salary', amount: 300_000, note: null, repeat: null }],
   fixedExpenses: [{ name: 'Rent', amount: 100_000, note: null, repeat: null }],
   savingTarget: 50_000,
 };

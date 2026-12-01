@@ -4,21 +4,25 @@ import type { Minor } from './money';
 import { periodContaining, type StartDay } from './period';
 import type { RepeatColumns } from './repeat';
 
+/** A planned income item or fixed expense, as stored but without the sync columns. */
+type ItemRow = {
+  id: string;
+  periodId: string;
+  name: string;
+  amount: Minor;
+  note: string | null;
+  position: number;
+  /** Null for the default 💰 (BR-INC-01, BR-INC-02). */
+  icon: string | null;
+} & RepeatColumns;
+
 /** A period and the items it holds, as stored but without the sync columns. */
 export interface PeriodRows {
   period: { id: string; startDate: IsoDate; endDate: IsoDate };
-  incomes: { id: string; periodId: string; name: string; amount: Minor; position: number }[];
-  /** Each with its icon (BR-INC-02) and its repeat's columns (BR-INC-07), copied as they are. */
-  fixedExpenses: ({
-    id: string;
-    periodId: string;
-    name: string;
-    amount: Minor;
-    note: string | null;
-    position: number;
-    /** Null for the default 💰. */
-    icon: string | null;
-  } & RepeatColumns)[];
+  /** Each with its note, icon, and repeat's columns (BR-INC-07), copied as they are. */
+  incomes: ItemRow[];
+  /** Each with its note, icon, and repeat's columns (BR-INC-07), copied as they are. */
+  fixedExpenses: ItemRow[];
   /** Null when the period has no saving target. */
   savingTarget: { id: string; periodId: string; amount: Minor } | null;
 }
@@ -28,8 +32,9 @@ export interface PeriodRows {
  * containing today (BR-PER-03). Each starts the day after the one before
  * ends, so periods never leave a gap, and ends where the start day says
  * (BR-PER-01, BR-PER-02), or on `nextPeriodEnd` when a start-day change set
- * it (BR-PER-05). Each copies the income, fixed expenses with their icons
- * (BR-INC-02) and repeats (BR-INC-07), and saving target of the one before.
+ * it (BR-PER-05). Each copies the income and the fixed expenses with their
+ * notes, icons (BR-INC-01, BR-INC-02), and repeats (BR-INC-07), and the
+ * saving target of the one before.
  * Every ID derives from what it copies (see docs/architecture/offline-sync.md),
  * so two devices rolling over offline create the same records.
  * @param latest The latest period the account has, with its items.

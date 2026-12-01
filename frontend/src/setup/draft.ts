@@ -5,12 +5,7 @@ import { create } from 'zustand';
 
 import type { CurrencyCode, Minor } from '@/domain/money';
 import type { StartDay } from '@/domain/period';
-import {
-  DEFAULT_START_DAY,
-  type DefaultCategorySet,
-  type FixedExpenseDraft,
-  type IncomeDraft,
-} from '@/domain/setup';
+import { DEFAULT_START_DAY, type DefaultCategorySet, type ItemDraft } from '@/domain/setup';
 
 /** The setup choices so far, and how to change them. */
 interface SetupDraftState {
@@ -19,8 +14,8 @@ interface SetupDraftState {
   /** The account currency (BR-SET-03); null until chosen. */
   currency: CurrencyCode | null;
   periodStartDay: StartDay;
-  incomes: IncomeDraft[];
-  fixedExpenses: FixedExpenseDraft[];
+  incomes: ItemDraft[];
+  fixedExpenses: ItemDraft[];
   /** Null until set, or when the step is skipped. */
   savingTarget: Minor | null;
   chooseSet: (set: DefaultCategorySet) => void;
@@ -30,8 +25,8 @@ interface SetupDraftState {
    */
   chooseCurrency: (currency: CurrencyCode) => void;
   setPeriodStartDay: (day: StartDay) => void;
-  setIncomes: (items: IncomeDraft[]) => void;
-  setFixedExpenses: (items: FixedExpenseDraft[]) => void;
+  setIncomes: (items: ItemDraft[]) => void;
+  setFixedExpenses: (items: ItemDraft[]) => void;
   setSavingTarget: (amount: Minor | null) => void;
   /** Forgets every choice, after setup is saved or when another account signs in. */
   reset: () => void;

@@ -7,7 +7,7 @@
  */
 
 /**
- * The unit of `repeat_every` (BR-INC-07).
+ * The unit of `repeat_every`.
  * @nullable
  */
 export type FixedExpenseRowRepeatUnit =
