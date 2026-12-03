@@ -3,6 +3,8 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { useColorScheme, View } from 'react-native';
 import {
   cancelAnimation,
+  interpolateColor,
+  useAnimatedReaction,
   useDerivedValue,
   useSharedValue,
   withRepeat,
@@ -11,7 +13,7 @@ import {
 
 import { useScreenFocused } from '@/lib/use-screen-focused';
 
-import { ringFillIn, ringMove, ringPing, useReduceMotion } from './motion';
+import { ringFillIn, ringMove, ringPing, ringTint, useReduceMotion } from './motion';
 
 /** The canvas's side, with room around the ring for the dot's pulse, and the ring's thickness, in points. */
 const SIZE = 244;
@@ -37,8 +39,11 @@ const circle = (() => {
 interface ProgressRingProps {
   /** How much of the ring is filled, 0–1; more than 1 fills it. */
   fill: number;
-  /** The arc's color in light and dark mode. */
-  color: { light: string; dark: string };
+  /**
+   * The arc's color in light and dark mode for how far it has filled, 0–1,
+   * which it follows as it fills. A worklet.
+   */
+  colorAt: (filled: number) => { light: string; dark: string };
   /** What screen readers hear for the ring and its center, e.g. "Fixed expenses: ¥100,000, 33% of total income". */
   accessibilityLabel: string;
   /** Shown in the ring's center, e.g. an amount over a share. */
@@ -49,11 +54,12 @@ interface ProgressRingProps {
  * Renders a large ring that fills clockwise from the top, with `children` in
  * its center, e.g. a period's fixed expenses against its income (BR-INC-02),
  * and a dot at the arc's end carrying a radar pulse, as home's rings do. It
- * fills from empty on first show, then moves to a new share. With Reduce
+ * fills from empty on first show, then moves to a new share, its color
+ * following how far it has filled and fading from one to the next. With Reduce
  * Motion it is in place at once, without the pulse, which also pauses while
  * the screen isn't in front. It reads as one element to screen readers.
  */
-export function ProgressRing({ fill, color, accessibilityLabel, children }: ProgressRingProps) {
+export function ProgressRing({ fill, colorAt, accessibilityLabel, children }: ProgressRingProps) {
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
   const filled = useSharedValue(0);
   const shown = useRef(false);
@@ -84,6 +90,24 @@ export function ProgressRing({ fill, color, accessibilityLabel, children }: Prog
   const dotY = useDerivedValue(
     () => CENTER + RADIUS * Math.sin(2 * Math.PI * filled.get() - Math.PI / 2),
   );
+  // The color for how far the arc has filled, faded to over `ringTint` each
+  // time it changes, from wherever the last fade had got to.
+  const from = useSharedValue(colorAt(0)[scheme]);
+  const to = useSharedValue(colorAt(0)[scheme]);
+  const tint = useSharedValue(1);
+  const color = useDerivedValue(() => interpolateColor(tint.get(), [0, 1], [from.get(), to.get()]));
+  useAnimatedReaction(
+    () => colorAt(filled.get())[scheme],
+    (next) => {
+      if (next === to.get()) {
+        return;
+      }
+      from.set(color.get());
+      to.set(next);
+      tint.set(0);
+      tint.set(withTiming(1, ringTint));
+    },
+  );
   const pulseRadius = useDerivedValue(() => DOT + pulse.get() * PING_REACH);
   const pulseOpacity = useDerivedValue(() => (1 - pulse.get()) * 0.6);
 
@@ -106,7 +130,7 @@ export function ProgressRing({ fill, color, accessibilityLabel, children }: Prog
         <Group transform={[{ rotate: -Math.PI / 2 }]} origin={vec(CENTER, CENTER)}>
           <Path
             path={circle}
-            color={color[scheme]}
+            color={color}
             style="stroke"
             strokeWidth={STROKE}
             strokeCap="round"
@@ -118,14 +142,14 @@ export function ProgressRing({ fill, color, accessibilityLabel, children }: Prog
             cx={dotX}
             cy={dotY}
             r={pulseRadius}
-            color={color[scheme]}
+            color={color}
             style="stroke"
             strokeWidth={2}
             opacity={pulseOpacity}
           />
         )}
         <Circle cx={dotX} cy={dotY} r={DOT} color={RIM[scheme]} />
-        <Circle cx={dotX} cy={dotY} r={DOT - 3} color={color[scheme]} />
+        <Circle cx={dotX} cy={dotY} r={DOT - 3} color={color} />
       </Canvas>
       <View style={{ maxWidth: SIZE - STROKE * 2 - 24 }} className="items-center gap-1">
         {children}

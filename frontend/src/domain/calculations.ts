@@ -2,6 +2,7 @@
 // They run on the device, so today's status and the chart work offline
 // (BR-OFF-02).
 import { addDays, daysBetween, type IsoDate, toUtcDate } from '@/domain/date';
+import type { AllowanceUse } from '@/domain/expense';
 import { Fraction } from '@/domain/fraction';
 import type { Minor } from '@/domain/money';
 import { inPeriod, periodDays, type Period } from '@/domain/period';
@@ -396,3 +397,25 @@ export const progressChart = (
  */
 export const shareOfIncome = (part: Minor, income: Minor): number | null =>
   income > 0 ? Math.max(0, part) / income : null;
+
+/**
+ * How much of a period's planned income its fixed expenses take, in bands
+ * that color their ring (BR-INC-02): `low` up to 50%, `high` up to 75%, and
+ * `critical` from 76%, by the whole percentage the ring shows.
+ */
+export type IncomeShareUse = AllowanceUse;
+
+/**
+ * Works out the band of a share of income (BR-INC-02). A worklet, so the
+ * ring can follow it on the UI thread as it fills.
+ * @param share From `shareOfIncome`, or how far the ring has filled so far.
+ * @returns The band; `low` without planned income, when the ring is empty.
+ */
+export const incomeShareUse = (share: number | null): IncomeShareUse => {
+  'worklet';
+  const percent = Math.round((share ?? 0) * 100);
+  if (percent > 75) {
+    return 'critical';
+  }
+  return percent > 50 ? 'high' : 'low';
+};

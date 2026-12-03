@@ -42,5 +42,8 @@ export const ringFillIn = { duration: 1500, easing: EASE_OUT, reduceMotion: Redu
 /** A progress ring's move to a new share once shown. */
 export const ringMove = { duration: 400, easing: EASE_IN_OUT, reduceMotion: ReduceMotion.System };
 
+/** A progress ring's fade to a new color as it fills past a band, gradual rather than a flash. */
+export const ringTint = { duration: 600, easing: EASE_IN_OUT, reduceMotion: ReduceMotion.System };
+
 /** One radar ring around a progress ring's dot, as on the chart: it grows and fades, eased, never bouncing. */
 export const ringPing = { duration: 1600, easing: EASE_OUT };

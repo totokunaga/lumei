@@ -1,5 +1,6 @@
 import {
   daysLeft,
+  incomeShareUse,
   periodResult,
   periodSummary,
   progressChart,
@@ -625,5 +626,22 @@ describe('shareOfIncome (BR-INC-02)', () => {
     { name: 'null without planned income', part: 50_000, income: 0, share: null },
   ])('works out $name', ({ part, income, share }) => {
     expect(shareOfIncome(part as Minor, income as Minor)).toBe(share);
+  });
+});
+
+describe('incomeShareUse (BR-INC-02)', () => {
+  it.each([
+    { share: null, use: 'low' },
+    { share: 0, use: 'low' },
+    { share: 0.5, use: 'low' },
+    { share: 0.504, use: 'low' },
+    { share: 0.51, use: 'high' },
+    { share: 0.75, use: 'high' },
+    { share: 0.754, use: 'high' },
+    { share: 0.756, use: 'critical' },
+    { share: 0.76, use: 'critical' },
+    { share: 1.2, use: 'critical' },
+  ])('puts $share in $use', ({ share, use }) => {
+    expect(incomeShareUse(share)).toBe(use);
   });
 });
