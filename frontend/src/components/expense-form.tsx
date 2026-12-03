@@ -201,7 +201,7 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
       failed={failed ? t('expense.failed') : undefined}
       canSave={valid}
       onSave={() => void handleSubmit(save)()}
-      deleteButton={expense && { label: t('expense.delete'), onPress: remove }}
+      onDelete={expense && remove}
     >
       <View className="gap-3">
         <Text

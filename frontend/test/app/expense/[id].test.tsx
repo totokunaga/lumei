@@ -82,7 +82,7 @@ describe('EditExpenseScreen (BR-EXP-06)', () => {
   it('deletes the expense, and offers to undo it', async () => {
     await openExpense();
 
-    await fireEvent.press(screen.getByText('Delete expense'));
+    await fireEvent.press(screen.getByText('Delete'));
 
     expect(await screen.findByText('Expense deleted')).toBeOnTheScreen();
     expect(screen).toHavePathname('/');

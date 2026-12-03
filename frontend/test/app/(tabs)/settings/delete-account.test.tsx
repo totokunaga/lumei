@@ -55,7 +55,7 @@ describe('DeleteAccountScreen (BR-ACC-05)', () => {
     mockApi({ ...syncApi, 'GET /me': json(200, testUser) });
     await renderRouter(routes, { initialUrl: '/settings' });
 
-    await fireEvent.press(await screen.findByLabelText('Delete account'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete account' }));
 
     expect(await screen.findByText(/permanently deletes your Lumei account/)).toBeOnTheScreen();
     expect(screen).toHavePathname('/settings/delete-account');

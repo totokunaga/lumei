@@ -60,15 +60,15 @@ interface RecordSheetProps {
   failed?: string;
   canSave: boolean;
   onSave: () => void;
-  /** The delete button under Save, e.g. "Delete expense"; unset for a new record. */
-  deleteButton?: { label: string; onPress: () => void };
+  /** Deletes the record, from the "Delete" button under Save; unset for a new record. */
+  onDelete?: () => void;
 }
 
 /**
  * Renders the sheet that records or edits one record, e.g. an expense: a
  * title with a close button, the amount as large bold text with its error
  * under it, the record's other fields, and, kept above the keyboard, why
- * saving failed, Save (disabled until `canSave`), and the delete button when
+ * saving failed, Save (disabled until `canSave`), and Delete when
  * given.
  * Closing goes back without saving.
  */
@@ -79,7 +79,7 @@ export function RecordSheet({
   failed,
   canSave,
   onSave,
-  deleteButton,
+  onDelete,
 }: RecordSheetProps) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -132,14 +132,14 @@ export function RecordSheet({
             {t('expense.save')}
           </Text>
         </PressableScale>
-        {deleteButton && (
+        {onDelete && (
           <PressableScale
             accessibilityRole="button"
-            onPress={deleteButton.onPress}
+            onPress={onDelete}
             className="min-h-12 items-center justify-center"
           >
             <Text className="text-base font-semibold text-red-600 dark:text-red-400">
-              {deleteButton.label}
+              {t('expense.sheetDelete')}
             </Text>
           </PressableScale>
         )}

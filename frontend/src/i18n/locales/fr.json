@@ -118,6 +118,7 @@
     "bigPurchaseHint": "Réparti sur les jours restants au lieu de compter pour aujourd'hui.",
     "when": "Date et heure",
     "save": "Enregistrer",
+    "sheetDelete": "Supprimer",
     "failed": "La dépense n'a pas pu être enregistrée. Réessayez.",
     "editTitle": "Modifier la dépense",
     "description": "Description (facultative)",
@@ -356,7 +357,6 @@
   "fixedExpense": {
     "title": "Nouvelle dépense fixe",
     "editTitle": "Modifier",
-    "delete": "Supprimer",
     "failed": "La dépense fixe n'a pas pu être enregistrée. Réessayez.",
     "invalidAmount": "Saisissez un montant de 0 ou plus, sans plus de décimales que la devise n'en a.",
     "empty": "Aucune dépense fixe sur cette période.",
@@ -365,7 +365,6 @@
   "plannedIncome": {
     "title": "Nouveau revenu prévu",
     "editTitle": "Modifier",
-    "delete": "Supprimer",
     "add": "Ajouter",
     "failed": "Le revenu prévu n'a pas pu être enregistré. Réessayez.",
     "invalidAmount": "Saisissez un montant de 0 ou plus, sans plus de décimales que la devise n'en a.",

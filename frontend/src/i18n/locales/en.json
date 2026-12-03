@@ -118,6 +118,7 @@
     "bigPurchaseHint": "Spread over the days left instead of counting toward today.",
     "when": "Date and time",
     "save": "Save",
+    "sheetDelete": "Delete",
     "failed": "The expense couldn't be saved. Try again.",
     "editTitle": "Edit expense",
     "description": "Description (optional)",
@@ -356,7 +357,6 @@
   "fixedExpense": {
     "title": "New fixed expense",
     "editTitle": "Edit",
-    "delete": "Delete",
     "failed": "The fixed expense couldn't be saved. Try again.",
     "invalidAmount": "Enter an amount of 0 or more, with no more decimals than the currency has.",
     "empty": "No fixed expenses in this period.",
@@ -365,7 +365,6 @@
   "plannedIncome": {
     "title": "New planned income",
     "editTitle": "Edit",
-    "delete": "Delete",
     "add": "Add",
     "failed": "The planned income couldn't be saved. Try again.",
     "invalidAmount": "Enter an amount of 0 or more, with no more decimals than the currency has.",

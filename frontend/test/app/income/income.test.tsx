@@ -120,7 +120,7 @@ describe('Extra income (BR-INC-06)', () => {
     await fireEvent.press(screen.getByText('Income'));
 
     await fireEvent.press(screen.getByLabelText(/^Dinner, \+¥3,000/));
-    await fireEvent.press(await screen.findByText('Delete income'));
+    await fireEvent.press(await screen.findByText('Delete'));
 
     expect(await screen.findByText('Income deleted')).toBeOnTheScreen();
     expect(screen.getByText('No extra income this period.')).toBeOnTheScreen();

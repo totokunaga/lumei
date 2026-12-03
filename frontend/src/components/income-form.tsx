@@ -138,7 +138,7 @@ export function IncomeForm({ income }: IncomeFormProps) {
       failed={failed ? t('income.failed') : undefined}
       canSave={valid}
       onSave={() => void handleSubmit(save)()}
-      deleteButton={income && { label: t('income.delete'), onPress: remove }}
+      onDelete={income && remove}
     >
       <Controller
         control={control}

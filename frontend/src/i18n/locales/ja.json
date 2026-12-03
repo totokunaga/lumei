@@ -118,6 +118,7 @@
     "bigPurchaseHint": "今日の支出に含めず、残りの日数に分けて計算します。",
     "when": "日時",
     "save": "保存",
+    "sheetDelete": "削除",
     "failed": "支出を保存できませんでした。もう一度お試しください。",
     "editTitle": "支出を編集",
     "description": "メモ（任意）",
@@ -356,7 +357,6 @@
   "fixedExpense": {
     "title": "新しい固定費",
     "editTitle": "編集",
-    "delete": "削除",
     "failed": "固定費を保存できませんでした。もう一度お試しください。",
     "invalidAmount": "0以上の金額を、通貨の小数桁数以内で入力してください。",
     "empty": "この期間の固定費はありません。",
@@ -365,7 +365,6 @@
   "plannedIncome": {
     "title": "新しい予定収入",
     "editTitle": "編集",
-    "delete": "削除",
     "add": "追加",
     "failed": "予定収入を保存できませんでした。もう一度お試しください。",
     "invalidAmount": "0以上の金額を、通貨の小数桁数以内で入力してください。",

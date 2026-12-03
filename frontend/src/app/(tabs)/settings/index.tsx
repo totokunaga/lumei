@@ -167,11 +167,15 @@ export default function SettingsScreen() {
             {t('account.signOut')}
           </Text>
         </PressableScale>
-        <SettingsRow
-          label={t('deleteAccount.title')}
-          destructive
+        <PressableScale
+          accessibilityRole="button"
           onPress={() => router.push('/settings/delete-account')}
-        />
+          className="min-h-12 items-center justify-center"
+        >
+          <Text className="text-base font-semibold text-red-600 dark:text-red-400">
+            {t('deleteAccount.title')}
+          </Text>
+        </PressableScale>
       </Section>
     </ScrollView>
   );

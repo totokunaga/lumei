@@ -49,7 +49,6 @@ const KINDS = {
     placeholder: 'setup.income.placeholder',
     invalidAmount: 'plannedIncome.invalidAmount',
     failed: 'plannedIncome.failed',
-    delete: 'plannedIncome.delete',
     deleted: 'undo.plannedIncomeDeleted',
     repeats: 'payments',
     add: addIncome,
@@ -62,7 +61,6 @@ const KINDS = {
     placeholder: 'setup.fixedExpenses.placeholder',
     invalidAmount: 'fixedExpense.invalidAmount',
     failed: 'fixedExpense.failed',
-    delete: 'fixedExpense.delete',
     deleted: 'undo.fixedExpenseDeleted',
     repeats: 'charges',
     add: addFixedExpense,
@@ -78,7 +76,6 @@ const KINDS = {
     placeholder: string;
     invalidAmount: string;
     failed: string;
-    delete: string;
     /** What the undo banner says. */
     deleted: string;
     repeats: 'payments' | 'charges';
@@ -246,7 +243,7 @@ export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
       failed={failed ? t(config.failed) : undefined}
       canSave={issues.length === 0}
       onSave={() => void handleSubmit(save)()}
-      deleteButton={item && { label: t(config.delete), onPress: remove }}
+      onDelete={item && remove}
     >
       <View className="flex-row items-center gap-3">
         <Controller
