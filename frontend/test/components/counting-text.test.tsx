@@ -22,9 +22,12 @@ describe('useCountUp', () => {
     { name: 'up', from: 1_000, to: 2_000 },
     { name: 'down', from: 2_000, to: 1_000 },
   ])('counts $name to a new value, easing to a stop', async ({ from, to }) => {
-    const { result, rerender } = await renderHook(({ target }: { target: number }) => useCountUp(target), {
-      initialProps: { target: from },
-    });
+    const { result, rerender } = await renderHook(
+      ({ target }: { target: number }) => useCountUp(target),
+      {
+        initialProps: { target: from },
+      },
+    );
 
     await rerender({ target: to });
     await wait(150);
@@ -38,9 +41,12 @@ describe('useCountUp', () => {
   });
 
   it('carries on from the number shown when the value changes again', async () => {
-    const { result, rerender } = await renderHook(({ target }: { target: number }) => useCountUp(target), {
-      initialProps: { target: 0 },
-    });
+    const { result, rerender } = await renderHook(
+      ({ target }: { target: number }) => useCountUp(target),
+      {
+        initialProps: { target: 0 },
+      },
+    );
     await rerender({ target: 1_000 });
     await wait(150);
     const shown = result.current;
@@ -70,11 +76,30 @@ describe('useCountUp', () => {
     expect(result.current).toBe(1_000);
   });
 
+  it('takes fromDuration counting from the given number, and duration after', async () => {
+    const { result, rerender } = await renderHook(
+      ({ target }: { target: number }) =>
+        useCountUp(target, { from: 0, fromDuration: 1_500, duration: 400 }),
+      { initialProps: { target: 1_000 } },
+    );
+    await wait(1_000);
+    expect(result.current).toBeLessThan(1_000);
+    await wait(600);
+    expect(result.current).toBe(1_000);
+
+    await rerender({ target: 2_000 });
+    await wait(450);
+    expect(result.current).toBe(2_000);
+  });
+
   it('jumps to the new value with Reduce Motion on', async () => {
     jest.spyOn(motion, 'useReduceMotion').mockReturnValue(true);
-    const { result, rerender } = await renderHook(({ target }: { target: number }) => useCountUp(target), {
-      initialProps: { target: 0 },
-    });
+    const { result, rerender } = await renderHook(
+      ({ target }: { target: number }) => useCountUp(target),
+      {
+        initialProps: { target: 0 },
+      },
+    );
 
     await rerender({ target: 1_000 });
 

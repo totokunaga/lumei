@@ -1,4 +1,5 @@
 import { SymbolView } from 'expo-symbols';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,6 +30,8 @@ interface PeriodItemListProps {
   period: Period;
   currency: CurrencyCode;
   rows: readonly PeriodItemRow[];
+  /** Shown above the rows, e.g. the fixed expenses' share of income (BR-INC-02); none when omitted. */
+  header?: ReactNode;
   /** Shown instead of the rows when there are none. */
   empty: string;
   /** The add button's visible text, e.g. "Add", and what screen readers hear, e.g. "Add income". */
@@ -85,6 +88,7 @@ export function PeriodItemList({
   period,
   currency,
   rows,
+  header,
   empty,
   add,
   onOpen,
@@ -104,6 +108,7 @@ export function PeriodItemList({
       </Text>
 
       <ScrollView contentContainerClassName="gap-2 px-6 pb-6 pt-2">
+        {header && <View className="pb-4">{header}</View>}
         {rows.length > 0 ? (
           <ReorderableList
             items={rows}

@@ -13,6 +13,7 @@ import { ExpenseFilters } from '@/components/expense-filters';
 import { ExpenseRow } from '@/components/expense-row';
 import { FloatingToggle } from '@/components/floating-toggle';
 import { IncomeRow } from '@/components/income-row';
+import { ListSwitchProvider, SwitchingRow, useListSwitch } from '@/components/list-switch';
 import { useReduceMotion } from '@/components/motion';
 import { PressableScale } from '@/components/pressable-scale';
 import { ProgressChart } from '@/components/progress-chart';
@@ -60,6 +61,9 @@ import { floatingButtonBottom, TAB_BAR_CLEARANCE } from '@/lib/layout';
 import { useScrollRoom } from '@/lib/scroll-room';
 import { useScreenFocused } from '@/lib/use-screen-focused';
 
+/** Home's lists under the cards, in the toggle's order (BR-DSH-06). */
+const LISTS = ['expenses', 'income'] as const;
+
 /**
  * How long home waits, back from recording an expense, before today's card
  * takes it in: the sheet closes and the list scrolls up first, in milliseconds.
@@ -96,6 +100,8 @@ export default function HomeScreen() {
   const [shownDay, setShownDay] = useState<IsoDate | null>(null);
   // Which list shows under the card; expenses first (BR-DSH-06).
   const [list, setList] = useState<'expenses' | 'income'>('expenses');
+  // The rows slide in from the side of the list chosen, as the toggle orders them.
+  const listSwitch = useListSwitch(list, LISTS);
   // The expense list's filter (BR-EXP-10), for the period it was chosen in.
   const [chosenFilter, setChosenFilter] = useState<{
     periodId: string | null;
@@ -404,7 +410,11 @@ export default function HomeScreen() {
                 { value: 'income', label: t('home.incomeTab') },
               ]}
               value={list}
-              onChange={setList}
+              onChange={(next) => {
+                // Keep the toggle where it is, however long the other list is.
+                room.hold();
+                setList(next);
+              }}
             />
             {list === 'expenses' && data.expenses.length > 0 && (
               <ExpenseFilters
@@ -422,112 +432,115 @@ export default function HomeScreen() {
     </View>
   );
 
+  /** Renders one row of the list under the cards. */
+  const renderRow = (item: ListItem): ReactNode => {
+    switch (item.kind) {
+      case 'day':
+        return (
+          <DayHeading
+            label={formatDayHeading(item.date, today, t, i18n.language)}
+            total={item.income ? t('home.plus', { amount: money(item.total) }) : money(item.total)}
+          />
+        );
+      case 'expense':
+        return (
+          <ExpenseRow
+            expense={item.expense}
+            today={today}
+            money={money}
+            onPress={openExpense}
+            onDelete={removeExpense}
+            first={item.first}
+            last={item.last}
+          />
+        );
+      case 'income':
+        return (
+          <IncomeRow
+            income={item.income}
+            today={today}
+            money={money}
+            onPress={openIncome}
+            onDelete={removeIncome}
+            first={item.first}
+            last={item.last}
+          />
+        );
+      case 'planned':
+        return item.of === 'income' ? (
+          <PlannedItems
+            title={t('home.planned')}
+            addLabel={t('home.addPlannedIncome')}
+            items={data.incomes}
+            money={money}
+            onPress={() => openItems('income')}
+          />
+        ) : (
+          <PlannedItems
+            title={t('home.fixedExpenses')}
+            addLabel={t('home.addFixedExpenses')}
+            items={data.fixedExpenses}
+            money={money}
+            onPress={() => openItems('fixed-expenses')}
+          />
+        );
+      case 'nothing':
+        return (
+          <Text className="px-1 pt-7 text-base text-gray-500 dark:text-gray-400">
+            {list === 'income'
+              ? t('home.noExtraIncome')
+              : data.current
+                ? t('home.noExpenses')
+                : t('home.noExpensesInPeriod')}
+          </Text>
+        );
+    }
+  };
+
   return (
     <View className="flex-1 bg-white dark:bg-black">
       {/* One list for the whole screen, so the cards scroll away with the expenses (BR-DSH-06). */}
-      <FlashList
-        ref={listRef}
-        data={items}
-        keyExtractor={(item) => {
-          switch (item.kind) {
-            case 'day':
-              return `day-${item.income ? 'income' : 'expense'}-${item.date}`;
-            case 'expense':
-              return item.expense.id;
-            case 'income':
-              return item.income.id;
-            case 'planned':
-              return `planned-${item.of}`;
-            default:
-              return item.kind;
+      <ListSwitchProvider value={listSwitch}>
+        <FlashList
+          ref={listRef}
+          data={items}
+          keyExtractor={(item) => {
+            switch (item.kind) {
+              case 'day':
+                return `day-${item.income ? 'income' : 'expense'}-${item.date}`;
+              case 'expense':
+                return item.expense.id;
+              case 'income':
+                return item.income.id;
+              case 'planned':
+                return `planned-${item.of}`;
+              default:
+                return item.kind;
+            }
+          }}
+          getItemType={(item) => item.kind}
+          renderItem={({ item }) => <SwitchingRow>{renderRow(item)}</SwitchingRow>}
+          ListHeaderComponent={header}
+          ListFooterComponent={<View style={{ height: room.spacer }} />}
+          // Rows a filter adds or removes don't scroll the list: the header and chips stay still.
+          maintainVisibleContentPosition={{ disabled: true }}
+          onLayout={room.onLayout}
+          onContentSizeChange={room.onContentSizeChange}
+          // Only a filtered expense list can be empty; the others always start with their planned items.
+          ListEmptyComponent={
+            data.records ? (
+              <Text className="px-1 py-3 text-base text-gray-500 dark:text-gray-400">
+                {t('spending.noMatch')}
+              </Text>
+            ) : null
           }
-        }}
-        getItemType={(item) => item.kind}
-        renderItem={({ item }) => {
-          switch (item.kind) {
-            case 'day':
-              return (
-                <DayHeading
-                  label={formatDayHeading(item.date, today, t, i18n.language)}
-                  total={
-                    item.income ? t('home.plus', { amount: money(item.total) }) : money(item.total)
-                  }
-                />
-              );
-            case 'expense':
-              return (
-                <ExpenseRow
-                  expense={item.expense}
-                  today={today}
-                  money={money}
-                  onPress={openExpense}
-                  onDelete={removeExpense}
-                  first={item.first}
-                  last={item.last}
-                />
-              );
-            case 'income':
-              return (
-                <IncomeRow
-                  income={item.income}
-                  today={today}
-                  money={money}
-                  onPress={openIncome}
-                  onDelete={removeIncome}
-                  first={item.first}
-                  last={item.last}
-                />
-              );
-            case 'planned':
-              return item.of === 'income' ? (
-                <PlannedItems
-                  title={t('home.planned')}
-                  addLabel={t('home.addPlannedIncome')}
-                  items={data.incomes}
-                  money={money}
-                  onPress={() => openItems('income')}
-                />
-              ) : (
-                <PlannedItems
-                  title={t('home.fixedExpenses')}
-                  addLabel={t('home.addFixedExpenses')}
-                  items={data.fixedExpenses}
-                  money={money}
-                  onPress={() => openItems('fixed-expenses')}
-                />
-              );
-            case 'nothing':
-              return (
-                <Text className="px-1 pt-7 text-base text-gray-500 dark:text-gray-400">
-                  {list === 'income'
-                    ? t('home.noExtraIncome')
-                    : data.current
-                      ? t('home.noExpenses')
-                      : t('home.noExpensesInPeriod')}
-                </Text>
-              );
-          }
-        }}
-        ListHeaderComponent={header}
-        ListFooterComponent={<View style={{ height: room.spacer }} />}
-        // Rows a filter adds or removes don't scroll the list: the header and chips stay still.
-        maintainVisibleContentPosition={{ disabled: true }}
-        onLayout={room.onLayout}
-        onContentSizeChange={room.onContentSizeChange}
-        // Only a filtered expense list can be empty; the others always start with their planned items.
-        ListEmptyComponent={
-          data.records ? (
-            <Text className="px-1 py-3 text-base text-gray-500 dark:text-gray-400">
-              {t('spending.noMatch')}
-            </Text>
-          ) : null
-        }
-        contentContainerStyle={{
-          paddingTop: insets.top + 16, // as in useScrollRoom
-          paddingBottom: insets.bottom + TAB_BAR_CLEARANCE + 88,
-          paddingHorizontal: 24,
-        }}
-      />
+          contentContainerStyle={{
+            paddingTop: insets.top + 16, // as in useScrollRoom
+            paddingBottom: insets.bottom + TAB_BAR_CLEARANCE + 88,
+            paddingHorizontal: 24,
+          }}
+        />
+      </ListSwitchProvider>
 
       {/* Records are added to today, so only the current period offers it; it adds what the list shows. */}
       {data.records && data.current && (

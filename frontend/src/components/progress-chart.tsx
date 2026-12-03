@@ -111,7 +111,7 @@ interface ProgressChartProps {
 
 /**
  * Renders the period's progress chart (BR-CHT-01 to BR-CHT-03, BR-CHT-05):
- * a bar for each day's spending, a solid line for spending so far, a dashed
+ * a bar for each day's spending, slightly rounded on top and square on the baseline, a solid line for spending so far, a dashed
  * line for the spending limit, and a dot at today, with how far today is
  * under or over the limit above it. The heading, the spending line, the
  * dot, and the bars are green below 90% of today's limit, amber from 90%,
@@ -194,7 +194,17 @@ export function ProgressChart({ chart, money, ended = false, onOpenDay }: Progre
         ((a.bar[i] ?? 0) + ((b.bar[i] ?? 0) - (a.bar[i] ?? 0)) * progress.get()) * reveal.get();
       if (h > 0) {
         const rect = Skia.XYWHRect(x[i] - barWidth / 2, baseline - h, barWidth, h);
-        path.addRRect(Skia.RRectXY(rect, barWidth / 2, barWidth / 2));
+        // Slightly rounded on top, square where it stands on the baseline.
+        const r = Math.min(barWidth / 4, h);
+        const round = { x: r, y: r };
+        const square = { x: 0, y: 0 };
+        path.addRRect({
+          rect,
+          topLeft: round,
+          topRight: round,
+          bottomRight: square,
+          bottomLeft: square,
+        });
       }
     }
     return path.detach();

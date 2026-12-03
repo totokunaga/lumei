@@ -333,7 +333,9 @@
       "title": "Planned income"
     },
     "fixedExpenses": {
-      "title": "Fixed expenses"
+      "title": "Fixed expenses",
+      "ofIncome": "{{share}} of total income",
+      "noIncome": "No planned income"
     },
     "target": {
       "title": "Saving target"

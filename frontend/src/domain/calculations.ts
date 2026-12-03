@@ -385,3 +385,14 @@ export const progressChart = (
         : null,
   };
 };
+
+/**
+ * Works out what share of a period's planned income an amount takes, e.g.
+ * its fixed expenses (BR-INC-02).
+ * @param part In minor units, e.g. the fixed expenses' total.
+ * @param income In minor units, the period's planned income.
+ * @returns e.g. 0.25 for ¥75,000 of ¥300,000; above 1 when the part is
+ *   larger; null without planned income, when there is nothing to take a share of.
+ */
+export const shareOfIncome = (part: Minor, income: Minor): number | null =>
+  income > 0 ? Math.max(0, part) / income : null;

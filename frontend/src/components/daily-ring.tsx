@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { Text, useColorScheme, View } from 'react-native';
 import {
   cancelAnimation,
-  ReduceMotion,
   useDerivedValue,
   useSharedValue,
   withRepeat,
@@ -16,7 +15,7 @@ import type { Minor } from '@/domain/money';
 import { useScreenFocused } from '@/lib/use-screen-focused';
 
 import { CountingText } from './counting-text';
-import { EASE_IN_OUT, EASE_OUT, useReduceMotion } from './motion';
+import { ringFillIn, ringMove, ringPing, useReduceMotion } from './motion';
 
 /** The canvas's side, with room around the ring for the dot's pulse, in points. */
 const SIZE = 96;
@@ -27,11 +26,6 @@ const STROKE = 8;
 /** The dot at the arc's end, and how far its pulse grows. */
 const DOT = 6;
 const PING_REACH = 8;
-
-const fillIn = { duration: 1500, easing: EASE_OUT, reduceMotion: ReduceMotion.System };
-const move = { duration: 400, easing: EASE_IN_OUT, reduceMotion: ReduceMotion.System };
-/** One radar ring around the dot, as on the chart: it grows and fades, eased, never bouncing. */
-const ping = { duration: 1600, easing: EASE_OUT };
 
 /** The ring's colors: the arc and dot follow the band of the allowance used (BR-DSH-01). */
 const COLORS = {
@@ -148,7 +142,7 @@ export function DailyRing({ spent, allowance, money, labels }: DailyProps) {
   const filled = useSharedValue(0);
   const shown = useRef(false);
   useEffect(() => {
-    filled.set(withTiming(share.fill, shown.current ? move : fillIn));
+    filled.set(withTiming(share.fill, shown.current ? ringMove : ringFillIn));
     shown.current = true;
   }, [share.fill, filled]);
 
@@ -157,7 +151,7 @@ export function DailyRing({ spent, allowance, money, labels }: DailyProps) {
   useEffect(() => {
     if (pulsing) {
       pulse.set(0);
-      pulse.set(withRepeat(withTiming(1, ping), -1, false));
+      pulse.set(withRepeat(withTiming(1, ringPing), -1, false));
     } else {
       cancelAnimation(pulse);
       pulse.set(0);

@@ -35,3 +35,12 @@ export const EASE_IN_OUT = Easing.inOut(Easing.cubic);
  * @returns True if animations should be replaced by an immediate change.
  */
 export const useReduceMotion = (): boolean => useReducedMotion();
+
+/** A progress ring's first fill, from empty, slow enough to read as filling up. */
+export const ringFillIn = { duration: 1500, easing: EASE_OUT, reduceMotion: ReduceMotion.System };
+
+/** A progress ring's move to a new share once shown. */
+export const ringMove = { duration: 400, easing: EASE_IN_OUT, reduceMotion: ReduceMotion.System };
+
+/** One radar ring around a progress ring's dot, as on the chart: it grows and fades, eased, never bouncing. */
+export const ringPing = { duration: 1600, easing: EASE_OUT };

@@ -3,6 +3,7 @@ import {
   periodResult,
   periodSummary,
   progressChart,
+  shareOfIncome,
   spendingBudget,
   todayStatus,
   weekIn,
@@ -12,6 +13,7 @@ import {
   type PeriodRecords,
 } from '@/domain/calculations';
 import { Fraction } from '@/domain/fraction';
+import type { Minor } from '@/domain/money';
 
 const expense = (date: string, amount: number, isBigPurchase = false): Expense => ({
   date,
@@ -291,10 +293,30 @@ describe('weekIn (BR-CALC-10)', () => {
 
   it.each([
     { name: 'Monday to Sunday', day: '2026-10-29', start: '2026-10-26', end: '2026-11-01' },
-    { name: 'the same week on its Monday', day: '2026-10-26', start: '2026-10-26', end: '2026-11-01' },
-    { name: 'the same week on its Sunday', day: '2026-11-01', start: '2026-10-26', end: '2026-11-01' },
-    { name: 'a first week cut to the period’s start', day: '2026-10-25', start: '2026-10-25', end: '2026-10-25' },
-    { name: 'a last week cut to the period’s end', day: '2026-11-24', start: '2026-11-23', end: '2026-11-24' },
+    {
+      name: 'the same week on its Monday',
+      day: '2026-10-26',
+      start: '2026-10-26',
+      end: '2026-11-01',
+    },
+    {
+      name: 'the same week on its Sunday',
+      day: '2026-11-01',
+      start: '2026-10-26',
+      end: '2026-11-01',
+    },
+    {
+      name: 'a first week cut to the period’s start',
+      day: '2026-10-25',
+      start: '2026-10-25',
+      end: '2026-10-25',
+    },
+    {
+      name: 'a last week cut to the period’s end',
+      day: '2026-11-24',
+      start: '2026-11-23',
+      end: '2026-11-24',
+    },
   ])('finds $name', ({ day, start, end }) => {
     expect(weekIn(period, day)).toEqual({ start, end });
   });
@@ -592,5 +614,16 @@ describe('extra income (BR-INC-06, BR-CALC-02)', () => {
     expect(chart.days[2].limit.toNumber()).toBe(3_000); // Nov 3: $100 × 3 / 10.
     expect(chart.days[3].limit.toNumber()).toBe(5_200); // Nov 4: $130 × 4 / 10.
     expect(chart.days[9].limit.toNumber()).toBe(13_500); // the whole budget by the end.
+  });
+});
+
+describe('shareOfIncome (BR-INC-02)', () => {
+  it.each([
+    { name: 'a quarter', part: 75_000, income: 300_000, share: 0.25 },
+    { name: 'nothing for no fixed expenses', part: 0, income: 300_000, share: 0 },
+    { name: 'more than all of it', part: 360_000, income: 300_000, share: 1.2 },
+    { name: 'null without planned income', part: 50_000, income: 0, share: null },
+  ])('works out $name', ({ part, income, share }) => {
+    expect(shareOfIncome(part as Minor, income as Minor)).toBe(share);
   });
 });

@@ -333,7 +333,9 @@
       "title": "予定収入"
     },
     "fixedExpenses": {
-      "title": "固定費"
+      "title": "固定費",
+      "ofIncome": "総収入の{{share}}",
+      "noIncome": "予定収入なし"
     },
     "target": {
       "title": "貯金目標"

@@ -333,7 +333,9 @@
       "title": "Revenus prévus"
     },
     "fixedExpenses": {
-      "title": "Dépenses fixes"
+      "title": "Dépenses fixes",
+      "ofIncome": "{{share}} du revenu total",
+      "noIncome": "Aucun revenu prévu"
     },
     "target": {
       "title": "Objectif d'épargne"

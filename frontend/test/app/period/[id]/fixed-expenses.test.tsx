@@ -95,26 +95,36 @@ describe('Period fixed expenses (BR-INC-02)', () => {
   });
   afterEach(() => jest.useRealTimers());
 
-  it('lists the period’s items with their total, from home’s card (BR-DSH-06)', async () => {
+  it('lists the period’s items with their total and share of income, from home’s card (BR-DSH-06)', async () => {
     await openList();
 
     expect(screen.getByText('Fixed expenses')).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText('Fixed expenses: ¥100,000, 33% of total income'),
+    ).toBeOnTheScreen();
     expect(screen.getByLabelText('House Rent, ¥100,000')).toBeOnTheScreen();
     expect(screen.getByText('Total ¥100,000')).toBeOnTheScreen();
   });
 
   it.each([
-    { name: 'its amount', amount: '80000', row: 'House Rent, ¥80,000', allowance: '¥10,625' },
+    {
+      name: 'its amount',
+      amount: '80000',
+      row: 'House Rent, ¥80,000',
+      allowance: '¥10,625',
+      share: 'Fixed expenses: ¥80,000, 27% of total income',
+    },
     // 0 keeps it in the list for a period it isn't charged in.
     {
       name: 'its amount to 0 (BR-INC-04)',
       amount: '0',
       row: 'House Rent, ¥0',
       allowance: '¥15,625',
+      share: 'Fixed expenses: ¥0, 0% of total income',
     },
   ])(
     'edits $name, and the list and today’s allowance follow',
-    async ({ amount, row, allowance }) => {
+    async ({ amount, row, allowance, share }) => {
       await openList();
 
       await openItem('House Rent, ¥100,000');
@@ -123,6 +133,7 @@ describe('Period fixed expenses (BR-INC-02)', () => {
       await save();
 
       expect(await screen.findByLabelText(row)).toBeOnTheScreen();
+      expect(screen.getByLabelText(share)).toBeOnTheScreen();
       expect(Haptics.notificationAsync).toHaveBeenCalledWith('success');
       await expectAllowance(allowance);
     },
