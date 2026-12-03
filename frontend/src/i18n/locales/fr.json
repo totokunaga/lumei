@@ -191,6 +191,7 @@
       "iconHint": "Saisissez un emoji avec le clavier. Laissez vide pour 💰.",
       "amount": "Montant",
       "note": "Note (facultatif)",
+      "sheetNote": "Note",
       "remove": "Supprimer {{name}}",
       "removeUnnamed": "Supprimer cet élément",
       "total": "Total {{amount}}",
@@ -354,7 +355,7 @@
   },
   "fixedExpense": {
     "title": "Nouvelle dépense fixe",
-    "editTitle": "Modifier la dépense fixe",
+    "editTitle": "Modifier",
     "delete": "Supprimer",
     "failed": "La dépense fixe n'a pas pu être enregistrée. Réessayez.",
     "invalidAmount": "Saisissez un montant de 0 ou plus, sans plus de décimales que la devise n'en a.",
@@ -363,7 +364,7 @@
   },
   "plannedIncome": {
     "title": "Nouveau revenu prévu",
-    "editTitle": "Modifier le revenu prévu",
+    "editTitle": "Modifier",
     "delete": "Supprimer",
     "add": "Ajouter",
     "failed": "Le revenu prévu n'a pas pu être enregistré. Réessayez.",

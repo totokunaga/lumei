@@ -53,8 +53,6 @@ interface SheetAmount {
 /** Props of `RecordSheet`. */
 interface RecordSheetProps {
   title: string;
-  /** The fields above the amount, e.g. a fixed expense's icon and name; unset to lead with the amount. */
-  lead?: ReactNode;
   amount: SheetAmount;
   /** The fields under the amount; unset when the amount is the last field. */
   children?: ReactNode;
@@ -68,14 +66,14 @@ interface RecordSheetProps {
 
 /**
  * Renders the sheet that records or edits one record, e.g. an expense: a
- * title with a close button, the amount with its error under it, first
- * unless `lead` puts fields above it, the record's other fields, and, kept above the keyboard, why saving
- * failed, Save (disabled until `canSave`), and the delete button when given.
+ * title with a close button, the amount as large bold text with its error
+ * under it, the record's other fields, and, kept above the keyboard, why
+ * saving failed, Save (disabled until `canSave`), and the delete button when
+ * given.
  * Closing goes back without saving.
  */
 export function RecordSheet({
   title,
-  lead,
   amount,
   children,
   failed,
@@ -94,7 +92,6 @@ export function RecordSheet({
         keyboardShouldPersistTaps="handled"
         contentContainerClassName="gap-6 px-6 pb-6 pt-2"
       >
-        {lead}
         <View className="gap-2">
           <AmountInput
             currency={amount.currency}
@@ -103,6 +100,7 @@ export function RecordSheet({
             onChangeText={amount.onChange}
             invalid={amount.error !== undefined}
             autoFocus={amount.autoFocus}
+            size="display"
             accessibilityLabel={t('expense.amount')}
             placeholder="0"
           />

@@ -25,6 +25,7 @@ import { localToday } from '@/domain/date';
 import { clampSpentAt, isOverToday } from '@/domain/expense';
 import { amountToText, type CurrencyCode, parseAmount } from '@/domain/money';
 import { type Coordinates, readLocation, useCaptureLocation } from '@/lib/location';
+import { announceExpenseAdded } from '@/lib/expense-added';
 
 import { DateTimeField } from './date-time-field';
 import { deleteExpenseWithUndo } from './delete-expense';
@@ -160,6 +161,7 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
         updateExpense(db, expense.id, saved, now);
       } else {
         addExpense(db, saved, newId(), now);
+        announceExpenseAdded();
       }
     } catch {
       setFailed(true);

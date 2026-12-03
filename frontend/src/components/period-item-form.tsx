@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Controller, useController, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { z } from 'zod';
 
 import { type Database, database } from '@/db/client';
@@ -129,11 +129,11 @@ interface PeriodItemFormProps {
 
 /**
  * Renders the sheet that adds a planned income item or fixed expense to a
- * period, or edits one when given `item` (BR-INC-01, BR-INC-02), built as an
- * expense's: from the top, its icon, one emoji that shows 💰 while none is
- * chosen, beside the name, then the amount, where 0 is allowed
- * (BR-INC-04), an optional note, and the repeat with how often it is paid or
- * charged in the period (BR-INC-07). A new one opens with the name focused
+ * period, or edits one when given `item` (BR-INC-01, BR-INC-02): from the
+ * top, the amount as large bold text, where 0 is allowed (BR-INC-04), then
+ * its icon, one emoji that shows 💰 while none is chosen, beside the name,
+ * an optional note in a taller field, and the repeat with how often it is paid or
+ * charged in the period (BR-INC-07). A new one opens with the amount focused
  * and comes last in the period's list. Saving changes only that period
  * (BR-INC-03), with a success haptic, and closes the sheet. Deleting closes
  * the sheet and offers to undo for a few seconds.
@@ -226,7 +226,6 @@ export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
           placeholder={t(config.placeholder)}
           placeholderTextColor="#9CA3AF"
           returnKeyType="done"
-          autoFocus={!item}
           fontSize={18}
           className="min-h-14 rounded-2xl bg-gray-100 px-4 text-black dark:bg-gray-900 dark:text-white"
         />
@@ -242,45 +241,45 @@ export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
         value: amount,
         onChange: amountField.onChange,
         error: invalidAmount ? t(config.invalidAmount) : undefined,
-        autoFocus: false,
+        autoFocus: !item,
       }}
       failed={failed ? t(config.failed) : undefined}
       canSave={issues.length === 0}
       onSave={() => void handleSubmit(save)()}
       deleteButton={item && { label: t(config.delete), onPress: remove }}
-      lead={
-        <View className="flex-row items-center gap-3">
-          <Controller
-            control={control}
-            name="icon"
-            render={({ field }) => (
-              <EmojiField
-                value={field.value}
-                onChange={field.onChange}
-                size={56}
-                placeholder={DEFAULT_ITEM_ICON}
-                accessibilityLabel={t('setup.items.icon')}
-                accessibilityHint={t('setup.items.iconHint')}
-              />
-            )}
-          />
-          <View className="flex-1">{nameField}</View>
-        </View>
-      }
     >
+      <View className="flex-row items-center gap-3">
+        <Controller
+          control={control}
+          name="icon"
+          render={({ field }) => (
+            <EmojiField
+              value={field.value}
+              onChange={field.onChange}
+              size={56}
+              placeholder={DEFAULT_ITEM_ICON}
+              accessibilityLabel={t('setup.items.icon')}
+              accessibilityHint={t('setup.items.iconHint')}
+            />
+          )}
+        />
+        <View className="flex-1">{nameField}</View>
+      </View>
+
       <Controller
         control={control}
         name="note"
         render={({ field }) => (
           <TextField
-            accessibilityLabel={t('setup.items.note')}
+            accessibilityLabel={t('setup.items.sheetNote')}
             value={field.value}
             onChangeText={field.onChange}
             onBlur={field.onBlur}
-            placeholder={t('setup.items.note')}
+            placeholder={t('setup.items.sheetNote')}
             placeholderTextColor="#9CA3AF"
             multiline
-            className="min-h-14 rounded-2xl bg-gray-100 px-4 py-4 text-black dark:bg-gray-900 dark:text-white"
+            style={styles.note}
+            className="min-h-32 rounded-2xl bg-gray-100 px-4 py-4 text-black dark:bg-gray-900 dark:text-white"
           />
         )}
       />
@@ -310,3 +309,8 @@ export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
     </RecordSheet>
   );
 }
+
+// A multiline field starts its text at the top, unlike TextField's centred line.
+const styles = StyleSheet.create({
+  note: { textAlignVertical: 'top' },
+});

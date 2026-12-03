@@ -60,7 +60,7 @@ const openList = async (overrides: Partial<SetupChoices> = {}) => {
 /** Opens an item's sheet from the list by its row's label. */
 const openItem = async (label: string) => {
   await fireEvent.press(screen.getByLabelText(label));
-  await screen.findByText('Edit fixed expense');
+  await screen.findByText('Edit');
 };
 
 /** Saves the sheet, and waits for the list. */
@@ -133,12 +133,12 @@ describe('Period fixed expenses (BR-INC-02)', () => {
 
     await openItem('House Rent, ¥100,000');
     await fireEvent.changeText(screen.getByLabelText('Name'), ' Rent ');
-    await fireEvent.changeText(screen.getByLabelText('Note (optional)'), 'Originally ¥130,000');
+    await fireEvent.changeText(screen.getByLabelText('Note'), 'Originally ¥130,000');
     await save();
 
     expect(await screen.findByLabelText('Rent, ¥100,000')).toBeOnTheScreen();
     await openItem('Rent, ¥100,000');
-    expect(screen.getByLabelText('Note (optional)')).toHaveDisplayValue('Originally ¥130,000');
+    expect(screen.getByLabelText('Note')).toHaveDisplayValue('Originally ¥130,000');
   });
 
   it('adds an item last in the list, which needs a name and an amount', async () => {
@@ -163,29 +163,29 @@ describe('Period fixed expenses (BR-INC-02)', () => {
       name: 'a new item',
       open: () => fireEvent.press(screen.getByRole('button', { name: 'Add a fixed expense' })),
       title: 'New fixed expense',
-      nameFocused: true,
+      amountFocused: true,
     },
     {
       name: 'an existing item',
       open: () => fireEvent.press(screen.getByLabelText('House Rent, ¥100,000')),
-      title: 'Edit fixed expense',
-      nameFocused: false,
+      title: 'Edit',
+      amountFocused: false,
     },
   ])(
-    'lays out $name’s sheet from the icon and name down to the repeat',
-    async ({ open, title, nameFocused }) => {
+    'lays out $name’s sheet from the amount down to the repeat',
+    async ({ open, title, amountFocused }) => {
       await openList();
 
       await open();
       await screen.findByText(title);
 
       const fields = screen
-        .getAllByLabelText(/^(Icon|Name|Amount|Note \(optional\)|Repeats)$/)
+        .getAllByLabelText(/^(Icon|Name|Amount|Note|Repeats)$/)
         .map((field) => field.props.accessibilityLabel);
-      expect(fields).toEqual(['Icon', 'Name', 'Amount', 'Note (optional)', 'Repeats']);
-      // A new item is named first; the amount waits until then.
-      expect(screen.getByLabelText('Name')).toHaveProp('autoFocus', nameFocused);
-      expect(screen.getByLabelText('Amount')).toHaveProp('autoFocus', false);
+      expect(fields).toEqual(['Amount', 'Icon', 'Name', 'Note', 'Repeats']);
+      // A new item starts with its amount, as a new expense does.
+      expect(screen.getByLabelText('Amount')).toHaveProp('autoFocus', amountFocused);
+      expect(screen.getByLabelText('Name').props.autoFocus).toBeFalsy();
     },
   );
 

@@ -62,7 +62,7 @@ const openList = async (overrides: Partial<SetupChoices> = {}) => {
 /** Opens an item's sheet from the list by its row's label. */
 const openItem = async (label: string) => {
   await fireEvent.press(screen.getByLabelText(label));
-  await screen.findByText('Edit planned income');
+  await screen.findByText('Edit');
 };
 
 /** Saves the sheet, and waits for the list. */
@@ -141,7 +141,7 @@ describe('Period planned income (BR-INC-01)', () => {
 
     await openItem('Salary, ¥300,000');
     await fireEvent.changeText(screen.getByLabelText('Amount'), '50000');
-    await fireEvent.changeText(screen.getByLabelText('Note (optional)'), ' After tax ');
+    await fireEvent.changeText(screen.getByLabelText('Note'), ' After tax ');
     // A picker's options are radio buttons in tests.
     await fireEvent.press(screen.getByText('Weekly'));
     // The first payment starts as today, in the current period: Nov 15, 22, and 29.
@@ -189,31 +189,31 @@ describe('Period planned income (BR-INC-01)', () => {
       name: 'a new item',
       open: () => fireEvent.press(screen.getByRole('button', { name: 'Add income' })),
       title: 'New planned income',
-      nameFocused: true,
+      amountFocused: true,
       deletable: false,
     },
     {
       name: 'an existing item',
       open: () => fireEvent.press(screen.getByLabelText('Salary, ¥300,000')),
-      title: 'Edit planned income',
-      nameFocused: false,
+      title: 'Edit',
+      amountFocused: false,
       deletable: true,
     },
   ])(
-    'lays out $name’s sheet from its icon and name down to its repeat',
-    async ({ open, title, nameFocused, deletable }) => {
+    'lays out $name’s sheet from its amount down to its repeat',
+    async ({ open, title, amountFocused, deletable }) => {
       await openList();
 
       await open();
       await screen.findByText(title);
 
       const fields = screen
-        .getAllByLabelText(/^(Icon|Name|Amount|Note \(optional\)|Repeats)$/)
+        .getAllByLabelText(/^(Icon|Name|Amount|Note|Repeats)$/)
         .map((field) => field.props.accessibilityLabel);
-      expect(fields).toEqual(['Icon', 'Name', 'Amount', 'Note (optional)', 'Repeats']);
-      // A new item is named first; the amount waits until then.
-      expect(screen.getByLabelText('Name')).toHaveProp('autoFocus', nameFocused);
-      expect(screen.getByLabelText('Amount')).toHaveProp('autoFocus', false);
+      expect(fields).toEqual(['Amount', 'Icon', 'Name', 'Note', 'Repeats']);
+      // A new item starts with its amount, as a new expense does.
+      expect(screen.getByLabelText('Amount')).toHaveProp('autoFocus', amountFocused);
+      expect(screen.getByLabelText('Name').props.autoFocus).toBeFalsy();
       expect(screen.queryByRole('button', { name: 'Delete' }) !== null).toBe(deletable);
     },
   );

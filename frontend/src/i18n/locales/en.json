@@ -191,6 +191,7 @@
       "iconHint": "Type an emoji from the keyboard. Leave it empty for 💰.",
       "amount": "Amount",
       "note": "Note (optional)",
+      "sheetNote": "Note",
       "remove": "Remove {{name}}",
       "removeUnnamed": "Remove this item",
       "total": "Total {{amount}}",
@@ -354,7 +355,7 @@
   },
   "fixedExpense": {
     "title": "New fixed expense",
-    "editTitle": "Edit fixed expense",
+    "editTitle": "Edit",
     "delete": "Delete",
     "failed": "The fixed expense couldn't be saved. Try again.",
     "invalidAmount": "Enter an amount of 0 or more, with no more decimals than the currency has.",
@@ -363,7 +364,7 @@
   },
   "plannedIncome": {
     "title": "New planned income",
-    "editTitle": "Edit planned income",
+    "editTitle": "Edit",
     "delete": "Delete",
     "add": "Add",
     "failed": "The planned income couldn't be saved. Try again.",

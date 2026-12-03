@@ -191,6 +191,7 @@
       "iconHint": "キーボードから絵文字を入力。空にすると💰になります。",
       "amount": "金額",
       "note": "メモ（任意）",
+      "sheetNote": "メモ",
       "remove": "{{name}}を削除",
       "removeUnnamed": "この項目を削除",
       "total": "合計 {{amount}}",
@@ -354,7 +355,7 @@
   },
   "fixedExpense": {
     "title": "新しい固定費",
-    "editTitle": "固定費を編集",
+    "editTitle": "編集",
     "delete": "削除",
     "failed": "固定費を保存できませんでした。もう一度お試しください。",
     "invalidAmount": "0以上の金額を、通貨の小数桁数以内で入力してください。",
@@ -363,7 +364,7 @@
   },
   "plannedIncome": {
     "title": "新しい予定収入",
-    "editTitle": "予定収入を編集",
+    "editTitle": "編集",
     "delete": "削除",
     "add": "追加",
     "failed": "予定収入を保存できませんでした。もう一度お試しください。",

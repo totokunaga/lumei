@@ -1,7 +1,7 @@
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { type ReactNode, useCallback, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +13,7 @@ import { ExpenseFilters } from '@/components/expense-filters';
 import { ExpenseRow } from '@/components/expense-row';
 import { FloatingToggle } from '@/components/floating-toggle';
 import { IncomeRow } from '@/components/income-row';
+import { useReduceMotion } from '@/components/motion';
 import { PressableScale } from '@/components/pressable-scale';
 import { ProgressChart } from '@/components/progress-chart';
 import { QUICK_ADD_SIZE, QuickAddButton } from '@/components/quick-add-button';
@@ -54,8 +55,16 @@ import {
   filterExpenses,
   spendingByCategory,
 } from '@/domain/spending';
+import { takeExpenseAdded } from '@/lib/expense-added';
 import { floatingButtonBottom, TAB_BAR_CLEARANCE } from '@/lib/layout';
 import { useScrollRoom } from '@/lib/scroll-room';
+import { useScreenFocused } from '@/lib/use-screen-focused';
+
+/**
+ * How long home waits, back from recording an expense, before today's card
+ * takes it in: the sheet closes and the list scrolls up first, in milliseconds.
+ */
+const TAKE_IN_DELAY = 400;
 
 /**
  * Renders the home screen, the Home tab. Its title names the period shown
@@ -72,7 +81,9 @@ import { useScrollRoom } from '@/lib/scroll-room';
  * categories or to the big purchases (BR-EXP-10); tapping a category’s
  * spending filters to it. The filter resets on another period. Every number is worked out on the device from the
  * account's records (BR-OFF-02), and updates as soon as a record changes
- * (BR-DSH-04, BR-NFR-04) and at local midnight (BR-DSH-05).
+ * (BR-DSH-04, BR-NFR-04) and at local midnight (BR-DSH-05). Back from
+ * recording an expense, it scrolls up to today's card, which then counts and
+ * fills to take the expense in.
  */
 export default function HomeScreen() {
   const { t, i18n } = useTranslation();
@@ -133,6 +144,37 @@ export default function HomeScreen() {
     // `version` changes with every write, so the records are read again then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [day, today, version]);
+
+  // Today's numbers as they stood when home was left, shown until it is back
+  // in front, so a change made meanwhile counts and moves where it can be seen.
+  // Back from recording an expense, home first scrolls up to today's card.
+  const reduceMotion = useReduceMotion();
+  const listRef = useRef<FlashListRef<ListItem>>(null);
+  const [held, setHeld] = useState<typeof data.status>(null);
+  const [backToToday, setBackToToday] = useState(0);
+  const latestStatus = useRef(data.status);
+  useEffect(() => {
+    latestStatus.current = data.status;
+  });
+  const focused = useScreenFocused();
+  useEffect(() => {
+    if (!focused) {
+      setHeld(latestStatus.current);
+      return;
+    }
+    let release: ReturnType<typeof setTimeout> | undefined;
+    const takingIn = takeExpenseAdded();
+    if (takingIn) {
+      listRef.current?.scrollToOffset({ offset: 0, animated: !reduceMotion });
+      setBackToToday((n) => n + 1);
+    }
+    if (reduceMotion || !takingIn) {
+      setHeld(null);
+    } else {
+      release = setTimeout(() => setHeld(null), TAKE_IN_DELAY);
+    }
+    return () => clearTimeout(release);
+  }, [focused, reduceMotion]);
 
   // Another period, or a category whose expenses are all gone, shows every expense again.
   const filter = ((): ExpenseFilter => {
@@ -265,13 +307,14 @@ export default function HomeScreen() {
             <CardPager
               key={`status-${data.period?.id}`}
               height="tallest"
+              showFirst={backToToday}
               pages={[
                 {
                   key: 'today',
                   label: t('home.today'),
                   card: (
                     <TitledCard title={t('home.today')}>
-                      <TodayCard status={data.status} money={money} />
+                      <TodayCard status={held ?? data.status} money={money} />
                     </TitledCard>
                   ),
                 },
@@ -383,6 +426,7 @@ export default function HomeScreen() {
     <View className="flex-1 bg-white dark:bg-black">
       {/* One list for the whole screen, so the cards scroll away with the expenses (BR-DSH-06). */}
       <FlashList
+        ref={listRef}
         data={items}
         keyExtractor={(item) => {
           switch (item.kind) {

@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWindowDimensions, View } from 'react-native';
 import Animated, {
@@ -36,6 +36,8 @@ interface CardPagerProps {
    * `first` when omitted.
    */
   height?: 'first' | 'tallest';
+  /** Scrolls back to the first card each time it changes, e.g. after an expense is added. */
+  showFirst?: unknown;
 }
 
 /**
@@ -49,7 +51,7 @@ interface CardPagerProps {
  * active one's fill follows the swipe; each dot is a button that shows its
  * card, so screen readers can switch too.
  */
-export function CardPager({ pages, height: sizing = 'first' }: CardPagerProps) {
+export function CardPager({ pages, height: sizing = 'first', showFirst }: CardPagerProps) {
   const { t } = useTranslation();
   const reduceMotion = useReduceMotion();
   // The screen's width less the list's padding until the pager is laid out.
@@ -65,6 +67,15 @@ export function CardPager({ pages, height: sizing = 'first' }: CardPagerProps) {
   const onScroll = useAnimatedScrollHandler((event) => {
     offset.set(event.contentOffset.x);
   });
+
+  const firstShown = useRef(showFirst);
+  useEffect(() => {
+    if (showFirst !== firstShown.current) {
+      firstShown.current = showFirst;
+      scroller.current?.scrollTo({ x: 0, animated: !reduceMotion });
+      setCurrent(0);
+    }
+  }, [showFirst, reduceMotion, scroller]);
 
   /** Shows a card, scrolling to it. */
   const show = (index: number) => {
