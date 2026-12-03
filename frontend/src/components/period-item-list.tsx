@@ -1,7 +1,7 @@
 import { SymbolView } from 'expo-symbols';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, useColorScheme, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { formatMoney, type CurrencyCode, type Minor } from '@/domain/money';
@@ -96,6 +96,7 @@ export function PeriodItemList({
 }: PeriodItemListProps) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
+  const dark = useColorScheme() === 'dark';
 
   /** Formats an amount in the account currency, e.g. "¥100,000". */
   const money = (amount: Minor) => formatMoney(amount, currency, i18n.language);
@@ -132,9 +133,9 @@ export function PeriodItemList({
           <SymbolView
             name={{ ios: 'plus.circle.fill', android: 'add_circle' }}
             size={28}
-            tintColor="#10B981"
+            tintColor={dark ? '#9CA3AF' : '#6B7280'}
           />
-          <Text className="text-xl font-semibold text-emerald-600 dark:text-emerald-400">
+          <Text className="text-xl font-semibold text-gray-500 dark:text-gray-400">
             {add.label}
           </Text>
         </PressableScale>
