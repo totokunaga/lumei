@@ -76,19 +76,6 @@ struct ExpenseStoreTests {
     )
   }
 
-  @Test("finds categories by ID, archived ones included, deleted ones not")
-  func categoriesByID() throws {
-    let (store, _) = try migratedStore()
-    let found = try store.categories(ids: ["old", "gone", "shop", "missing"]).sorted { $0.id < $1.id }
-    #expect(
-      found == [
-        ShortcutCategory(id: "old", name: "Old", emoji: "📦", archived: true),
-        ShortcutCategory(id: "shop", name: "Konbini", emoji: "🏪", archived: false),
-      ]
-    )
-    #expect(try store.categories(ids: []) == [])
-  }
-
   struct AddCase: CustomTestStringConvertible, Sendable {
     let name: String
     let latitude: Double?

@@ -12,54 +12,30 @@ import Foundation
 /// JavaScript side to show it and sync it (`ExpenseShortcutModule.swift`).
 let expenseShortcutDidAddExpense = Notification.Name("LumeiExpenseShortcutDidAddExpense")
 
-/// A category, as the action's category parameter offers it (BR-CAT-02).
-struct CategoryEntity: AppEntity {
-  static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Category")
-  static let defaultQuery = CategoryQuery()
-
-  let id: String
-  let name: String
-  let emoji: String
-
-  var displayRepresentation: DisplayRepresentation {
-    DisplayRepresentation(title: "\(emoji) \(name)")
-  }
-
-  init(_ category: ShortcutCategory) {
-    id = category.id
-    name = category.name
-    emoji = category.emoji
-  }
-}
-
-/// Finds the account's categories for the action, read from its database
-/// each time, so new, renamed, and reordered categories show at once.
-struct CategoryQuery: EntityStringQuery {
-  /// Finds the categories a saved shortcut refers to, archived ones included,
-  /// so the shortcut still shows the name.
-  /// - Returns: The categories that still exist.
-  func entities(for identifiers: [CategoryEntity.ID]) async throws -> [CategoryEntity] {
-    try shownToUser { try store().categories(ids: identifiers).map(CategoryEntity.init) }
-  }
-
-  /// Lists the categories a new expense can use, in the user's order (BR-CAT-02, BR-CAT-03).
-  /// - Returns: The active categories.
-  func suggestedEntities() async throws -> [CategoryEntity] {
-    try shownToUser { try store().activeCategories().map(CategoryEntity.init) }
-  }
-
-  /// Finds the active categories whose name contains the text, e.g. for Siri.
-  /// - Returns: The matches, in the user's order.
-  func entities(matching string: String) async throws -> [CategoryEntity] {
-    try shownToUser {
-      try store().activeCategories()
-        .filter { $0.name.localizedStandardContains(string) }
-        .map(CategoryEntity.init)
-    }
+/// Offers the categories a new expense can use, in the user's order
+/// (BR-CAT-02, BR-CAT-03), read from the database each time, so new, renamed,
+/// and reordered categories show at once. Each is offered as its emoji and
+/// name, and passed to the action as its ID.
+///
+/// The category is a plain string, not an `AppEntity`: built with the iOS 27
+/// SDK, iOS 26 can't turn a chosen entity back into one ("CategoryEntity is
+/// not a registered AppEntity identifier"), so the action failed there with an
+/// internal error before it ran.
+@available(iOS 17.0, *)
+struct CategoryOptions: DynamicOptionsProvider {
+  /// Lists the active categories.
+  /// - Returns: One item per category, its ID as the value.
+  /// - Throws: `AddExpenseError.notReady` when no one is signed in, or `.saveFailed` if the read fails.
+  func results() async throws -> ItemCollection<String> {
+    let categories = try shownToUser { try store().activeCategories() }
+    return ItemCollection(sections: [
+      ItemSection(items: categories.map { IntentItem($0.id, title: "\($0.emoji) \($0.name)") })
+    ])
   }
 }
 
 /// Records an expense in the signed-in account (BR-EXP-01, BR-EXP-12).
+@available(iOS 17.0, *)
 struct AddExpenseIntent: AppIntent {
   static let title: LocalizedStringResource = "Add Expense"
   static let description = IntentDescription(
@@ -71,8 +47,9 @@ struct AddExpenseIntent: AppIntent {
   @Parameter(title: "Amount", requestValueDialog: "How much?")
   var amount: Double
 
-  @Parameter(title: "Category", requestValueDialog: "Category?")
-  var category: CategoryEntity
+  /// The category's ID, chosen from `CategoryOptions`.
+  @Parameter(title: "Category", requestValueDialog: "Category?", optionsProvider: CategoryOptions())
+  var category: String
 
   @Parameter(title: "Location")
   var location: CLPlacemark?
@@ -98,7 +75,7 @@ struct AddExpenseIntent: AppIntent {
       try ExpenseStore(url: account.databaseURL()).addExpense(
         id: newRecordID(at: now),
         amount: minor,
-        categoryID: category.id,
+        categoryID: category,
         latitude: coordinate?.latitude,
         longitude: coordinate?.longitude,
         now: now

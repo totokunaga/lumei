@@ -146,25 +146,6 @@ public struct ExpenseStore: Sendable {
     }
   }
 
-  /// Reads categories by ID, archived ones included, so a shortcut set up
-  /// with a category that was archived since still shows its name.
-  /// - Returns: The categories that still exist, in no particular order.
-  /// - Throws: `ExpenseStoreError.notReady` without a database; `.database` if a read fails.
-  public func categories(ids: [String]) throws -> [ShortcutCategory] {
-    guard !ids.isEmpty else { return [] }
-    return try withDatabase { db in
-      let marks = Array(repeating: "?", count: ids.count).joined(separator: ", ")
-      return try query(
-        db,
-        """
-        SELECT id, name, emoji, archived_at IS NOT NULL FROM categories
-        WHERE deleted_at IS NULL AND id IN (\(marks))
-        """,
-        ids
-      )
-    }
-  }
-
   /// Saves a new expense (BR-EXP-01), dated `now` (BR-EXP-02), with the
   /// location Shortcuts found, if any (BR-EXP-04). It is marked pending, so
   /// the app pushes it when it next syncs (BR-OFF-01).
