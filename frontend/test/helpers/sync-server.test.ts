@@ -93,8 +93,17 @@ const runCase = async ({ before = [], push }: PushCase, defaults: PushCaseFile['
     new URL('https://api.test/sync/pull?since=0'),
   );
   const { rows } = (await pull.json()) as PullResponse;
-  /** The latest pulled version of the row with a named ID. */
-  const stored = (name: string) => rows.findLast((row) => row.id === ids.get(name));
+  /**
+   * Finds the latest pulled version of the row with a named ID.
+   * @returns The row, or undefined if none was pulled.
+   * @throws For a name no row of the case has, which would pass any check.
+   */
+  const stored = (name: string) => {
+    if (!ids.has(name)) {
+      throw new Error(`${name} is in no row of the case`);
+    }
+    return rows.findLast((row) => row.id === ids.get(name));
+  };
   return { ...answer, stored, fields };
 };
 

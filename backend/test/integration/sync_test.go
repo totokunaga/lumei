@@ -164,6 +164,11 @@ func assertStoredRows(t *testing.T, got pulled, rows caseRows, want map[string]s
 		latest[row["id"].(string)] = row
 	}
 	for name, fields := range want {
+		// A name no row has would pass any check, so it fails instead.
+		if _, named := rows.ids[name]; !named && name != "user" {
+			t.Errorf("%s is in no row of the case", name)
+			continue
+		}
 		row, found := latest[rows.id(name)]
 		if fields == nil {
 			assert.False(t, found, "%s is stored", name)
