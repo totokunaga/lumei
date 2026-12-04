@@ -27,7 +27,7 @@ import { defaultFirstCharge } from '@/domain/repeat';
 import { deleteFixedExpenseWithUndo, deletePlannedIncomeWithUndo } from './delete-expense';
 import { EmojiField } from './emoji-field';
 import { ErrorText } from './error-text';
-import { RecordSheet } from './record-sheet';
+import { SheetAction, SheetFrame } from './sheet-frame';
 import {
   isInvalidRepeat,
   readRepeat,
@@ -231,7 +231,7 @@ export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
   );
 
   return (
-    <RecordSheet
+    <SheetFrame
       title={item ? t(config.editTitle) : t(config.title)}
       amount={{
         currency,
@@ -243,7 +243,9 @@ export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
       failed={failed ? t(config.failed) : undefined}
       canSave={issues.length === 0}
       onSave={() => void handleSubmit(save)()}
-      onDelete={item && remove}
+      actions={
+        item && <SheetAction tone="danger" label={t('expense.sheetDelete')} onPress={remove} />
+      }
     >
       <View className="flex-row items-center gap-3">
         <Controller
@@ -303,7 +305,7 @@ export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
           </ErrorText>
         )}
       </View>
-    </RecordSheet>
+    </SheetFrame>
   );
 }
 

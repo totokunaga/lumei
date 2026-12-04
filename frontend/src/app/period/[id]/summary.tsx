@@ -1,5 +1,4 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -8,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FLOW_COLORS, MoneyFlow } from '@/components/money-flow';
 import { riseIn } from '@/components/motion';
-import { PressableScale } from '@/components/pressable-scale';
+import { CloseButton } from '@/components/sheet-frame';
 import { type EditableItem, type SummaryRow, SummaryRows } from '@/components/summary-rows';
 import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
@@ -124,14 +123,7 @@ export default function PeriodSummaryScreen() {
           )}
           {current && summary && <DaysLeft count={summary.daysLeft} />}
         </View>
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={t('expense.close')}
-          onPress={() => router.back()}
-          className="h-10 w-10 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-900"
-        >
-          <SymbolView name={{ ios: 'xmark', android: 'close' }} size={16} tintColor="#6B7280" />
-        </PressableScale>
+        <CloseButton />
       </View>
 
       <ScrollView

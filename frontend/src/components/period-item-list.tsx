@@ -10,7 +10,7 @@ import { useMoney } from '@/lib/use-money';
 
 import { CountingText } from './counting-text';
 import { PressableScale } from './pressable-scale';
-import { SheetHeader } from './record-sheet';
+import { SheetHeader } from './sheet-frame';
 import { ReorderableList } from './reorderable-list';
 
 /** One of a period's items as its row shows it. */

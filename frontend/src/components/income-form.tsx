@@ -22,7 +22,7 @@ import { amountToText, type CurrencyCode, parseAmount } from '@/domain/money';
 
 import { DateTimeField } from './date-time-field';
 import { deleteIncomeWithUndo } from './delete-expense';
-import { RecordSheet } from './record-sheet';
+import { SheetAction, SheetFrame } from './sheet-frame';
 import { TextField } from './text-field';
 
 /** The form as typed: the amount stays text until it is saved. */
@@ -126,7 +126,7 @@ export function IncomeForm({ income }: IncomeFormProps) {
   };
 
   return (
-    <RecordSheet
+    <SheetFrame
       title={income ? t('income.editTitle') : t('income.title')}
       amount={{
         currency,
@@ -138,7 +138,9 @@ export function IncomeForm({ income }: IncomeFormProps) {
       failed={failed ? t('income.failed') : undefined}
       canSave={valid}
       onSave={() => void handleSubmit(save)()}
-      onDelete={income && remove}
+      actions={
+        income && <SheetAction tone="danger" label={t('expense.sheetDelete')} onPress={remove} />
+      }
     >
       <Controller
         control={control}
@@ -176,6 +178,6 @@ export function IncomeForm({ income }: IncomeFormProps) {
           )}
         />
       </View>
-    </RecordSheet>
+    </SheetFrame>
   );
 }

@@ -31,7 +31,7 @@ import { DateTimeField } from './date-time-field';
 import { deleteExpenseWithUndo } from './delete-expense';
 import { LocationMap } from './location-map';
 import { PressableScale } from './pressable-scale';
-import { RecordSheet } from './record-sheet';
+import { SheetAction, SheetFrame } from './sheet-frame';
 import { TextField } from './text-field';
 
 /** The form as typed: the amount stays text until it is saved. */
@@ -189,7 +189,7 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
   };
 
   return (
-    <RecordSheet
+    <SheetFrame
       title={expense ? t('expense.editTitle') : t('expense.title')}
       amount={{
         currency,
@@ -201,7 +201,9 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
       failed={failed ? t('expense.failed') : undefined}
       canSave={valid}
       onSave={() => void handleSubmit(save)()}
-      onDelete={expense && remove}
+      actions={
+        expense && <SheetAction tone="danger" label={t('expense.sheetDelete')} onPress={remove} />
+      }
     >
       <View className="gap-3">
         <Text
@@ -350,6 +352,6 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
           </PressableScale>
         )}
       </View>
-    </RecordSheet>
+    </SheetFrame>
   );
 }

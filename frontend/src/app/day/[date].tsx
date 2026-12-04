@@ -1,5 +1,4 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -10,7 +9,7 @@ import { CountingText } from '@/components/counting-text';
 import { deleteExpenseWithUndo } from '@/components/delete-expense';
 import { ExpenseRow } from '@/components/expense-row';
 import { riseIn } from '@/components/motion';
-import { PressableScale } from '@/components/pressable-scale';
+import { SheetHeader } from '@/components/sheet-frame';
 import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
 import { readAccount, readExpensesIn, readPeriodRecords } from '@/db/records';
@@ -74,19 +73,7 @@ export default function DayScreen() {
 
   return (
     <View className="flex-1 bg-white dark:bg-black">
-      <View className="flex-row items-center justify-between px-6 pb-2 pt-6">
-        <Text accessibilityRole="header" className="text-3xl font-bold text-black dark:text-white">
-          {formatDayHeading(date, today, t, i18n.language)}
-        </Text>
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={t('expense.close')}
-          onPress={() => router.back()}
-          className="h-10 w-10 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-900"
-        >
-          <SymbolView name={{ ios: 'xmark', android: 'close' }} size={16} tintColor="#6B7280" />
-        </PressableScale>
-      </View>
+      <SheetHeader title={formatDayHeading(date, today, t, i18n.language)} />
 
       <ScrollView
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
