@@ -15,15 +15,24 @@ const databases = new Map<string, Database>();
 let current: string | null = null;
 
 /**
+ * Creates an in-memory database migrated from drizzle/.
+ * @returns The database.
+ */
+const migratedDatabase = async (): Promise<Database> => {
+  sqlJs ??= initSqlJs();
+  const db = drizzle(new (await sqlJs).Database(), { schema });
+  migrate(db, { migrationsFolder: 'drizzle' });
+  return db;
+};
+
+/**
  * Opens the account's in-memory database, creating and migrating it on first use.
  * @returns The database.
  */
 export const openUserDatabase = async (userId: string): Promise<Database> => {
   let db = databases.get(userId);
   if (!db) {
-    sqlJs ??= initSqlJs();
-    db = drizzle(new (await sqlJs).Database(), { schema });
-    migrate(db, { migrationsFolder: 'drizzle' });
+    db = await migratedDatabase();
     databases.set(userId, db);
   }
   current = userId;
@@ -73,9 +82,4 @@ export const hasDatabase = (userId: string): boolean => databases.has(userId);
  * for one of a user's devices in a sync test.
  * @returns The database.
  */
-export const openDeviceDatabase = async (): Promise<Database> => {
-  sqlJs ??= initSqlJs();
-  const db = drizzle(new (await sqlJs).Database(), { schema });
-  migrate(db, { migrationsFolder: 'drizzle' });
-  return db;
-};
+export const openDeviceDatabase = (): Promise<Database> => migratedDatabase();
