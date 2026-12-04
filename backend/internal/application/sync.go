@@ -27,6 +27,16 @@ const (
 	MaxClockSkew = 5 * time.Minute
 )
 
+// The values a pushed row's fields can take. Validate enforces them, and
+// api/index.yaml lists the same ones for the app; a test keeps the two equal.
+var (
+	// BigPurchaseSpreads are the ways the settings can spread big purchases
+	// (BR-SET-05).
+	BigPurchaseSpreads = []string{"daysLeft", "wholePeriod"}
+	// RepeatUnits are the units a period's item can repeat in (BR-INC-07).
+	RepeatUnits = []string{"day", "week", "month"}
+)
+
 // SyncTable names a synced table, as the device and the API both call it.
 type SyncTable string
 
@@ -632,7 +642,7 @@ func (r SettingsRecord) Validate() error {
 	return valid(r.Region != "" &&
 		isCurrencyCode(r.Currency) &&
 		r.PeriodStartDay >= 1 && r.PeriodStartDay <= 31 &&
-		(r.BigPurchaseSpread == "daysLeft" || r.BigPurchaseSpread == "wholePeriod") &&
+		slices.Contains(BigPurchaseSpreads, r.BigPurchaseSpread) &&
 		r.SetupCompletedAt > 0 &&
 		(r.NextPeriodEnd == nil || isDate(*r.NextPeriodEnd)))
 }
@@ -683,7 +693,7 @@ func isRepeat(every *int, unit, from *string) bool {
 	}
 	return every != nil && unit != nil && from != nil &&
 		*every >= 1 && *every <= 99 &&
-		(*unit == "day" || *unit == "week" || *unit == "month") &&
+		slices.Contains(RepeatUnits, *unit) &&
 		isDate(*from)
 }
 
