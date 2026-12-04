@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import type { PeriodSummary, TodayStatus, WeekStatus } from '@/domain/calculations';
-import { periodUse, todayUse, weekUse } from '@/domain/expense';
+import { type AllowanceUse, periodUse, todayUse, weekUse } from '@/domain/expense';
 import type { Minor } from '@/domain/money';
 import type { Period } from '@/domain/period';
 
@@ -158,3 +158,52 @@ export function PeriodCard({
     />
   );
 }
+
+/** Home's status cards, in the pager's order (BR-DSH-07). */
+export const STATUS_CARDS = ['today', 'week', 'period'] as const;
+
+/** One of home's status cards. */
+export type StatusCardKind = (typeof STATUS_CARDS)[number];
+
+/** The current period's numbers home's status cards show (BR-DSH-01, BR-DSH-07). */
+export interface CurrentNumbers {
+  status: TodayStatus;
+  week: WeekStatus;
+  summary: PeriodSummary;
+  period: Period;
+}
+
+/**
+ * Renders one of home's status cards from the current period's numbers, or,
+ * `compact`, its page of the floating bar (BR-DSH-07, BR-DSH-08).
+ */
+export function StatusCardFor({
+  kind,
+  numbers,
+  ...props
+}: CardProps & { kind: StatusCardKind; numbers: CurrentNumbers }) {
+  switch (kind) {
+    case 'today':
+      return <TodayCard status={numbers.status} {...props} />;
+    case 'week':
+      return <WeekCard status={numbers.week} period={numbers.period} {...props} />;
+    case 'period':
+      return <PeriodCard summary={numbers.summary} {...props} />;
+  }
+}
+
+/**
+ * Picks the band a status card is colored by, as the card itself is
+ * (BR-DSH-01, BR-DSH-07), e.g. for the floating bar's tint.
+ * @returns E.g. 'high' for today's card from 65% of the allowance spent.
+ */
+export const statusCardUse = (kind: StatusCardKind, numbers: CurrentNumbers): AllowanceUse => {
+  switch (kind) {
+    case 'today':
+      return todayUse(numbers.status);
+    case 'week':
+      return weekUse(numbers.week);
+    case 'period':
+      return periodUse(numbers.summary);
+  }
+};
