@@ -171,7 +171,7 @@ Each case is a `testIntegrationInput` (`test/integration/helpers_test.go`):
 | File | Go test | App test |
 |------|---------|----------|
 | `wins.json` | `TestWins` (`internal/application/contract_test.go`) | `wins` (`frontend/test/domain/sync.test.ts`) |
-| `category-names.json` | `TestPushChanges` | the fake sync server (`frontend/test/helpers/sync-server.test.ts`) |
+| `push.json`, `category-names.json` | `TestPushChanges` | the fake sync server (`frontend/test/helpers/sync-server.test.ts`) |
 
 When a sync rule changes, change its cases here, and the app's copy of the rule in the same change. The folder is in `backend/` because `make test` mounts only `backend/` into its container; the app reads it from `../backend/testdata/sync/`.
 

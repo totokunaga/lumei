@@ -214,45 +214,18 @@ func expenseVersions() (expense, edited, deleted syncRow) {
 	return expense, edited, deleted
 }
 
-// pushThen builds the rows of a case and sends the earlier ones in their own
-// pushes, as other syncs would. It then returns the push of the rest to test,
-// with the outcomes that push must get. Building the rows per case keeps their
-// IDs unique to it.
-func pushThen(
-	build func() (earlier [][]syncRow, rows []syncRow),
+// pushNew builds a case that sends the rows build returns as a new user's
+// first push, which must get these outcomes. Building the rows per case keeps
+// their IDs unique to it.
+func pushNew(
+	build func() []syncRow,
 	want ...string,
 ) func(*testing.T, *TestServer) (req, func(*testing.T, response)) {
 
 	return func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
 		t.Helper()
 
-		earlier, rows := build()
-		session := newGoogleSession(t, ts)
-		for _, batch := range earlier {
-			push(t, ts, session.AccessToken, batch...)
-		}
-		return pushReq(session.AccessToken, rows...), assertOutcomes(want...)
-	}
-}
-
-// pushCategoryBatches builds the rows of a case and sends each batch in its
-// own push, as separate syncs would. It then pulls every change. It requires
-// the latest version of the category with the ID that build returns to have
-// want's fields (BR-CAT-05).
-func pushCategoryBatches(
-	build func() (batches [][]syncRow, categoryID string),
-	want syncRow,
-) func(*testing.T, *TestServer) (req, func(*testing.T, response)) {
-
-	return func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
-		t.Helper()
-
-		session := newGoogleSession(t, ts)
-		batches, id := build()
-		for _, batch := range batches {
-			push(t, ts, session.AccessToken, batch...)
-		}
-		return pullReq(session.AccessToken, 0), assertPulledRow(id, want)
+		return pushReq(newGoogleSession(t, ts).AccessToken, build()...), assertOutcomes(want...)
 	}
 }
 
@@ -278,15 +251,10 @@ func assertPulledRow(id string, want syncRow) func(*testing.T, response) {
 // usedCategory returns a category with an ID no other case uses, an expense
 // in it, and the category's deletion, later than both.
 func usedCategory() (category, expense, deleted syncRow) {
-	category = namedCategory("Coffee", syncBaseTime)
+	category = categorySyncRow(newRowID(), syncBaseTime)
 	expense = expenseSyncRow(newRowID(), category["id"].(string), syncBaseTime)
 	deleted = category.with(syncRow{"updated_at": syncBaseTime + 500, "deleted_at": syncBaseTime + 500})
 	return category, expense, deleted
-}
-
-// namedCategory builds a category row with an ID no other case uses.
-func namedCategory(name string, updatedAt int64) syncRow {
-	return categorySyncRow(newRowID(), updatedAt).with(syncRow{"name": name})
 }
 
 // signedTokenOnly returns an access token that needs no database, for a case
@@ -300,9 +268,6 @@ func signedTokenOnly(t *testing.T) string {
 func TestPushChanges(t *testing.T) {
 	t.Parallel()
 
-	now := time.Now()
-	tooLate := now.Add(10 * time.Minute).UnixMilli()
-	soonEnough := now.Add(4 * time.Minute).UnixMilli()
 	period := newRowID()
 	// No case stores this expense as is. Every case that stores it changes its ID first.
 	expense, _, _ := expenseVersions()
@@ -395,72 +360,16 @@ func TestPushChanges(t *testing.T) {
 		},
 		{
 			name:           "200 with no rows",
-			prepare:        pushThen(func() ([][]syncRow, []syncRow) { return nil, nil }),
+			prepare:        pushNew(func() []syncRow { return nil }),
 			expectedStatus: http.StatusOK,
 			assertFunc:     assertOutcomes(),
 		},
 		{
-			name: "200 superseded when the same row is pushed again, so a retry changes nothing (BR-OFF-03)",
-			prepare: pushThen(func() ([][]syncRow, []syncRow) {
-				expense, _, _ := expenseVersions()
-				return [][]syncRow{{expense}}, []syncRow{expense}
-			}, "superseded"),
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 applied when the change is later than the stored one (BR-OFF-05)",
-			prepare: pushThen(func() ([][]syncRow, []syncRow) {
-				expense, edited, _ := expenseVersions()
-				return [][]syncRow{{expense}}, []syncRow{edited}
-			}, "applied"),
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 superseded when the change is older than the stored one (BR-OFF-05)",
-			prepare: pushThen(func() ([][]syncRow, []syncRow) {
-				expense, edited, _ := expenseVersions()
-				return [][]syncRow{{edited}}, []syncRow{expense}
-			}, "superseded"),
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 superseded on a tie, so the stored version stays",
-			prepare: pushThen(func() ([][]syncRow, []syncRow) {
-				expense, _, _ := expenseVersions()
-				return [][]syncRow{{expense}}, []syncRow{expense.with(syncRow{"amount": 9999})}
-			}, "superseded"),
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 applied when a deletion is older than the stored edit: deleting wins (BR-OFF-05)",
-			prepare: pushThen(func() ([][]syncRow, []syncRow) {
-				_, edited, deleted := expenseVersions()
-				return [][]syncRow{{edited}}, []syncRow{deleted}
-			}, "applied"),
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 superseded when an edit is later than the stored deletion: deleting wins (BR-OFF-05)",
-			prepare: pushThen(func() ([][]syncRow, []syncRow) {
-				_, edited, deleted := expenseVersions()
-				return [][]syncRow{{deleted}}, []syncRow{edited, deleted}
-			}, "superseded", "superseded"),
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 later rows in one push see the earlier ones",
-			prepare: pushThen(func() ([][]syncRow, []syncRow) {
-				expense, edited, _ := expenseVersions()
-				return nil, []syncRow{expense, edited, expense}
-			}, "applied", "applied", "superseded"),
-			expectedStatus: http.StatusOK,
-		},
-		{
 			name: "200 applies a fixed expense repeating every 1 to 99 days, weeks, or months (BR-INC-07)",
-			prepare: pushThen(func() ([][]syncRow, []syncRow) {
+			prepare: pushNew(func() []syncRow {
 				noRepeat := fixedExpenseSyncRow(newRowID(), period, syncBaseTime)
 				noRepeat["repeat_every"], noRepeat["repeat_unit"], noRepeat["repeat_from"] = nil, nil, nil
-				return nil, []syncRow{
+				return []syncRow{
 					repeating().with(syncRow{"repeat_every": 1, "repeat_unit": "day"}),
 					repeating(),
 					repeating().with(syncRow{
@@ -475,10 +384,8 @@ func TestPushChanges(t *testing.T) {
 			expectedStatus: http.StatusOK,
 		},
 		{
-			name: "200 rejected invalid_row for every field out of range",
-			prepare: pushThen(
-				func() ([][]syncRow, []syncRow) { return nil, invalid }, invalidOutcomes...,
-			),
+			name:           "200 rejected invalid_row for every field out of range",
+			prepare:        pushNew(func() []syncRow { return invalid }, invalidOutcomes...),
 			expectedStatus: http.StatusOK,
 		},
 		{
@@ -507,17 +414,6 @@ func TestPushChanges(t *testing.T) {
 			expectedStatus: http.StatusOK,
 		},
 		{
-			name: "200 rejected future_change more than 5 minutes ahead of the API's clock (BR-OFF-05)",
-			prepare: pushThen(func() ([][]syncRow, []syncRow) {
-				return nil, []syncRow{
-					expense.with(syncRow{"id": newRowID(), "updated_at": tooLate}),
-					expense.with(syncRow{"id": newRowID(), "deleted_at": tooLate}),
-					expense.with(syncRow{"id": newRowID(), "updated_at": soonEnough}),
-				}
-			}, "rejected:future_change", "rejected:future_change", "applied"),
-			expectedStatus: http.StatusOK,
-		},
-		{
 			name: "200 rejected not_owned for another user's record (BR-ACC-02)",
 			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
 				t.Helper()
@@ -539,21 +435,6 @@ func TestPushChanges(t *testing.T) {
 						rows := pull(t, ts, owner.AccessToken, 0).Rows
 						assert.Equal(t, normalized(t, expense), rows)
 					}
-			},
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 rejected currency_change, as the account currency can't change (BR-SET-04)",
-			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
-				t.Helper()
-
-				session := newGoogleSession(t, ts)
-				settings := settingsSyncRow(session.User.Id, syncBaseTime)
-				push(t, ts, session.AccessToken, settings)
-				return pushReq(session.AccessToken,
-					settings.with(syncRow{"currency": "USD", "updated_at": syncBaseTime + 1}),
-					settings.with(syncRow{"period_start_day": 1, "updated_at": syncBaseTime + 2}),
-				), assertOutcomes("rejected:currency_change", "applied")
 			},
 			expectedStatus: http.StatusOK,
 		},
@@ -633,7 +514,8 @@ func TestPushChanges(t *testing.T) {
 		},
 	}
 
-	runIntegrationTestCases(t, slices.Concat(tests, sharedPushCases(t, "category-names.json")))
+	runIntegrationTestCases(t, slices.Concat(tests,
+		sharedPushCases(t, "push.json"), sharedPushCases(t, "category-names.json")))
 }
 
 func TestPullChanges(t *testing.T) {
@@ -785,45 +667,6 @@ func TestPullChanges(t *testing.T) {
 			expectedStatus: http.StatusOK,
 		},
 		{
-			name: "200 archives instead of deleting a category an expense has (BR-CAT-05)",
-			prepare: pushCategoryBatches(func() ([][]syncRow, string) {
-				category, expense, deleted := usedCategory()
-				return [][]syncRow{{category, expense}, {deleted}}, category["id"].(string)
-			}, syncRow{"deleted_at": nil, "archived_at": syncBaseTime + 500, "name": "Coffee"}),
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 keeps the archive date of an archived category an expense has (BR-CAT-05)",
-			prepare: pushCategoryBatches(func() ([][]syncRow, string) {
-				category, expense, deleted := usedCategory()
-				at := syncBaseTime + 100
-				archived := category.with(syncRow{"archived_at": at, "updated_at": at})
-				gone := deleted.with(syncRow{"archived_at": at})
-				return [][]syncRow{{category, expense}, {archived}, {gone}}, category["id"].(string)
-			}, syncRow{"deleted_at": nil, "archived_at": syncBaseTime + 100}),
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 deletes a category whose last expense is deleted in the same push (BR-CAT-05)",
-			prepare: pushCategoryBatches(func() ([][]syncRow, string) {
-				category, expense, deleted := usedCategory()
-				at := syncBaseTime + 400
-				expenseGone := expense.with(syncRow{"updated_at": at, "deleted_at": at})
-				// The category's deletion comes first, but is applied after the expense's.
-				return [][]syncRow{{category, expense}, {deleted, expenseGone}}, category["id"].(string)
-			}, syncRow{"deleted_at": syncBaseTime + 500}),
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 archives a category deleted in the push that records an expense in it (BR-CAT-05)",
-			prepare: pushCategoryBatches(func() ([][]syncRow, string) {
-				category, expense, deleted := usedCategory()
-				// The expense comes last, but is applied before the deletion.
-				return [][]syncRow{{category}, {deleted, expense}}, category["id"].(string)
-			}, syncRow{"deleted_at": nil, "archived_at": syncBaseTime + 500}),
-			expectedStatus: http.StatusOK,
-		},
-		{
 			name: "200 returns once the last version of a row a push applied twice",
 			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
 				t.Helper()
@@ -835,23 +678,6 @@ func TestPullChanges(t *testing.T) {
 					Rows: normalized(t, edited), Cursor: 2,
 				})
 			},
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 brings back, archived, the deleted category of an expense pushed later (BR-CAT-05)",
-			prepare: pushCategoryBatches(func() ([][]syncRow, string) {
-				category, expense, deleted := usedCategory()
-				return [][]syncRow{{category}, {deleted}, {expense}}, category["id"].(string)
-			}, syncRow{"deleted_at": nil, "archived_at": syncBaseTime + 500, "name": "Coffee"}),
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 numbers the name of a category brought back once another took it (BR-CAT-05)",
-			prepare: pushCategoryBatches(func() ([][]syncRow, string) {
-				category, expense, deleted := usedCategory()
-				another := namedCategory("Coffee", syncBaseTime+600)
-				return [][]syncRow{{category}, {deleted}, {another}, {expense}}, category["id"].(string)
-			}, syncRow{"deleted_at": nil, "name": "Coffee (2)"}),
 			expectedStatus: http.StatusOK,
 		},
 		{

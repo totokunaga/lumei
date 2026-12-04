@@ -70,6 +70,33 @@ const keepUsedCategory = (row: SyncRow, rows: Map<string, Stored>): SyncRow =>
     ? { ...row, deleted_at: null, archived_at: row.archived_at ?? row.deleted_at }
     : row;
 
+/** How far ahead of the server's clock a change may be dated, as on the API (`MaxClockSkew`, BR-OFF-05). */
+const MAX_CLOCK_SKEW = 5 * 60_000;
+
+/**
+ * Checks a pushed row before the conflict rules, as the API does: a change
+ * dated more than 5 minutes ahead of the clock is rejected (BR-OFF-05), and
+ * so is a settings row that changes the account currency, even an older one
+ * (BR-SET-04). The fake doesn't check fields or owners: the app checks fields
+ * before saving, and the fake has one user.
+ * @param stored The stored version of the row, if any.
+ * @returns The rejection's code, e.g. "future_change", or null if the row goes on.
+ */
+const rejection = (row: SyncRow, stored: SyncRow | undefined): string | null => {
+  const latest = Date.now() + MAX_CLOCK_SKEW;
+  if (row.updated_at > latest || (row.deleted_at ?? 0) > latest) {
+    return 'future_change';
+  }
+  if (
+    row.table === 'settings' &&
+    stored?.table === 'settings' &&
+    row.currency !== stored.currency
+  ) {
+    return 'currency_change';
+  }
+  return null;
+};
+
 /** Builds a JSON response. */
 const respond = (status: number, body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -116,6 +143,11 @@ export const fakeSyncServer = ({ pageSize = 500 } = {}) => {
       const outcomes = new Map<SyncRow, PushResponse['results'][number]>();
       for (const row of order) {
         const stored = draft.get(`${row.table}/${row.id}`);
+        const code = rejection(row, stored?.row);
+        if (code) {
+          outcomes.set(row, { table: row.table, id: row.id, outcome: 'rejected', code });
+          continue;
+        }
         const incoming = { updatedAt: row.updated_at, deletedAt: row.deleted_at };
         if (
           stored &&

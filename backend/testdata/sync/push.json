@@ -1,0 +1,216 @@
+{
+  "description": "What a push does to each row: applied or superseded by the conflict rules (BR-OFF-03, BR-OFF-05), rejected with a code when it is dated too far ahead (BR-OFF-05) or changes the account currency (BR-SET-04), and how a category's deletion is archived instead while an expense has the category, applied after the push's other rows (BR-CAT-05). The API (TestPushChanges in backend/test/integration/sync_test.go) and the app's fake sync server (frontend/test/helpers/sync-server.test.ts) both run these cases (see backend/CLAUDE.md, Shared sync cases). Rejections the fake doesn't model, invalid fields and other users' records, are only in TestPushChanges.",
+  "defaults": {
+    "settings": {
+      "id": "user", "updated_at": 1000, "deleted_at": null, "region": "jp", "currency": "JPY",
+      "period_start_day": 25, "big_purchase_spread": "daysLeft", "setup_completed_at": 1000
+    },
+    "categories": {
+      "updated_at": 1000, "deleted_at": null, "name": "Coffee", "emoji": "☕", "position": 0, "archived_at": null
+    },
+    "expenses": {
+      "updated_at": 1000, "deleted_at": null, "amount": 1200, "category_id": "coffee", "date": "2026-11-05",
+      "spent_at": 1000, "is_big_purchase": false, "description": null, "latitude": null, "longitude": null
+    }
+  },
+  "cases": [
+    {
+      "name": "applies a new row (BR-OFF-03)",
+      "push": [{ "table": "expenses", "id": "lunch" }],
+      "outcomes": ["applied"],
+      "stored": { "lunch": { "amount": 1200, "category_id": "coffee" } }
+    },
+    {
+      "name": "supersedes the same row pushed again, so a retry changes nothing (BR-OFF-03)",
+      "before": [[{ "table": "expenses", "id": "lunch" }]],
+      "push": [{ "table": "expenses", "id": "lunch" }],
+      "outcomes": ["superseded"]
+    },
+    {
+      "name": "applies a change later than the stored one (BR-OFF-05)",
+      "before": [[{ "table": "expenses", "id": "lunch" }]],
+      "push": [{ "table": "expenses", "id": "lunch", "amount": 1500, "updated_at": 2000 }],
+      "outcomes": ["applied"],
+      "stored": { "lunch": { "amount": 1500 } }
+    },
+    {
+      "name": "supersedes a change older than the stored one (BR-OFF-05)",
+      "before": [[{ "table": "expenses", "id": "lunch", "amount": 1500, "updated_at": 2000 }]],
+      "push": [{ "table": "expenses", "id": "lunch" }],
+      "outcomes": ["superseded"],
+      "stored": { "lunch": { "amount": 1500 } }
+    },
+    {
+      "name": "keeps the stored version on a tie (BR-OFF-05)",
+      "before": [[{ "table": "expenses", "id": "lunch" }]],
+      "push": [{ "table": "expenses", "id": "lunch", "amount": 9999 }],
+      "outcomes": ["superseded"],
+      "stored": { "lunch": { "amount": 1200 } }
+    },
+    {
+      "name": "applies a deletion older than the stored edit: deleting wins (BR-OFF-05)",
+      "before": [[{ "table": "expenses", "id": "lunch", "amount": 1500, "updated_at": 2000 }]],
+      "push": [{ "table": "expenses", "id": "lunch", "updated_at": 1500, "deleted_at": 1500 }],
+      "outcomes": ["applied"],
+      "stored": { "lunch": { "deleted_at": 1500 } }
+    },
+    {
+      "name": "supersedes any change to a deleted row, a later edit too (BR-OFF-05)",
+      "before": [[{ "table": "expenses", "id": "lunch", "updated_at": 1500, "deleted_at": 1500 }]],
+      "push": [
+        { "table": "expenses", "id": "lunch", "amount": 1500, "updated_at": 2000 },
+        { "table": "expenses", "id": "lunch", "updated_at": 1500, "deleted_at": 1500 }
+      ],
+      "outcomes": ["superseded", "superseded"],
+      "stored": { "lunch": { "amount": 1200, "deleted_at": 1500 } }
+    },
+    {
+      "name": "applies the rows of one push in order, each seeing the ones before it (BR-OFF-05)",
+      "push": [
+        { "table": "expenses", "id": "lunch" },
+        { "table": "expenses", "id": "lunch", "amount": 1500, "updated_at": 2000 },
+        { "table": "expenses", "id": "lunch" }
+      ],
+      "outcomes": ["applied", "applied", "superseded"],
+      "stored": { "lunch": { "amount": 1500 } }
+    },
+    {
+      "name": "rejects a change dated more than 5 minutes ahead of the API's clock, and doesn't store it (BR-OFF-05)",
+      "push": [
+        { "table": "expenses", "id": "lunch", "updated_at": { "after_now": 600000 } },
+        { "table": "expenses", "id": "dinner", "deleted_at": { "after_now": 600000 } },
+        { "table": "expenses", "id": "snack", "updated_at": { "after_now": 240000 } }
+      ],
+      "outcomes": ["rejected:future_change", "rejected:future_change", "applied"],
+      "stored": { "lunch": null, "dinner": null, "snack": {} }
+    },
+    {
+      "name": "rejects a change of the account currency, and applies the settings' other changes (BR-SET-04)",
+      "before": [[{ "table": "settings" }]],
+      "push": [
+        { "table": "settings", "currency": "USD", "updated_at": 2000 },
+        { "table": "settings", "period_start_day": 1, "updated_at": 3000 }
+      ],
+      "outcomes": ["rejected:currency_change", "applied"],
+      "stored": { "user": { "currency": "JPY", "period_start_day": 1 } }
+    },
+    {
+      "name": "rejects an older row that changes the account currency, rather than superseding it (BR-SET-04)",
+      "before": [[{ "table": "settings", "updated_at": 2000 }]],
+      "push": [{ "table": "settings", "currency": "USD" }],
+      "outcomes": ["rejected:currency_change"],
+      "stored": { "user": { "currency": "JPY", "updated_at": 2000 } }
+    },
+    {
+      "name": "archives instead of deleting a category an expense has, dated when it was deleted (BR-CAT-03, BR-CAT-05)",
+      "before": [[{ "table": "categories", "id": "coffee" }, { "table": "expenses", "id": "lunch" }]],
+      "push": [{ "table": "categories", "id": "coffee", "updated_at": 1500, "deleted_at": 1500 }],
+      "outcomes": ["applied"],
+      "stored": { "coffee": { "deleted_at": null, "archived_at": 1500, "name": "Coffee" } }
+    },
+    {
+      "name": "keeps the archive date of an archived category an expense has (BR-CAT-05)",
+      "before": [
+        [{ "table": "categories", "id": "coffee" }, { "table": "expenses", "id": "lunch" }],
+        [{ "table": "categories", "id": "coffee", "updated_at": 1100, "archived_at": 1100 }]
+      ],
+      "push": [
+        { "table": "categories", "id": "coffee", "updated_at": 1500, "deleted_at": 1500, "archived_at": 1100 }
+      ],
+      "outcomes": ["applied"],
+      "stored": { "coffee": { "deleted_at": null, "archived_at": 1100 } }
+    },
+    {
+      "name": "deletes a category no expense has (BR-CAT-05)",
+      "before": [[{ "table": "categories", "id": "coffee" }]],
+      "push": [{ "table": "categories", "id": "coffee", "updated_at": 1500, "deleted_at": 1500 }],
+      "outcomes": ["applied"],
+      "stored": { "coffee": { "deleted_at": 1500 } }
+    },
+    {
+      "name": "deletes a category whose expenses are all deleted (BR-CAT-05)",
+      "before": [
+        [{ "table": "categories", "id": "coffee" }, { "table": "expenses", "id": "lunch" }],
+        [{ "table": "expenses", "id": "lunch", "updated_at": 1200, "deleted_at": 1200 }]
+      ],
+      "push": [{ "table": "categories", "id": "coffee", "updated_at": 1500, "deleted_at": 1500 }],
+      "outcomes": ["applied"],
+      "stored": { "coffee": { "deleted_at": 1500 } }
+    },
+    {
+      "name": "applies a category's deletion after the push's other rows, so an expense deleted in the same push doesn't keep it (BR-CAT-05)",
+      "before": [[{ "table": "categories", "id": "coffee" }, { "table": "expenses", "id": "lunch" }]],
+      "push": [
+        { "table": "categories", "id": "coffee", "updated_at": 1500, "deleted_at": 1500 },
+        { "table": "expenses", "id": "lunch", "updated_at": 1400, "deleted_at": 1400 }
+      ],
+      "outcomes": ["applied", "applied"],
+      "stored": { "coffee": { "deleted_at": 1500 }, "lunch": { "deleted_at": 1400 } }
+    },
+    {
+      "name": "archives a category deleted in the push that records an expense in it (BR-CAT-05)",
+      "before": [[{ "table": "categories", "id": "coffee" }]],
+      "push": [
+        { "table": "categories", "id": "coffee", "updated_at": 1500, "deleted_at": 1500 },
+        { "table": "expenses", "id": "lunch" }
+      ],
+      "outcomes": ["applied", "applied"],
+      "stored": { "coffee": { "deleted_at": null, "archived_at": 1500 } }
+    },
+    {
+      "name": "answers each row in the order pushed, though category deletions are applied last (BR-CAT-05)",
+      "before": [[{ "table": "categories", "id": "coffee" }, { "table": "expenses", "id": "lunch" }]],
+      "push": [
+        { "table": "categories", "id": "coffee", "updated_at": 1500, "deleted_at": 1500 },
+        { "table": "expenses", "id": "lunch" }
+      ],
+      "outcomes": ["applied", "superseded"],
+      "stored": { "coffee": { "deleted_at": null, "archived_at": 1500 } }
+    },
+    {
+      "name": "brings back, archived, the deleted category of an expense pushed later (BR-CAT-05)",
+      "before": [
+        [{ "table": "categories", "id": "coffee" }],
+        [{ "table": "categories", "id": "coffee", "updated_at": 1500, "deleted_at": 1500 }]
+      ],
+      "push": [{ "table": "expenses", "id": "lunch" }],
+      "outcomes": ["applied"],
+      "stored": { "coffee": { "deleted_at": null, "archived_at": 1500, "name": "Coffee" } }
+    },
+    {
+      "name": "numbers the name of a category brought back once another took it (BR-CAT-04, BR-CAT-05)",
+      "before": [
+        [{ "table": "categories", "id": "coffee" }],
+        [{ "table": "categories", "id": "coffee", "updated_at": 1500, "deleted_at": 1500 }],
+        [{ "table": "categories", "id": "beans", "updated_at": 1600 }]
+      ],
+      "push": [{ "table": "expenses", "id": "lunch" }],
+      "outcomes": ["applied"],
+      "stored": { "coffee": { "deleted_at": null, "name": "Coffee (2)" }, "beans": { "name": "Coffee" } }
+    },
+    {
+      "name": "doesn't bring back a category for a deleted expense (BR-CAT-05)",
+      "before": [
+        [{ "table": "categories", "id": "coffee" }],
+        [{ "table": "categories", "id": "coffee", "updated_at": 1500, "deleted_at": 1500 }]
+      ],
+      "push": [{ "table": "expenses", "id": "lunch", "deleted_at": 1000 }],
+      "outcomes": ["applied"],
+      "stored": { "coffee": { "deleted_at": 1500 } }
+    },
+    {
+      "name": "doesn't bring back a category for an expense that loses its conflict (BR-CAT-05)",
+      "before": [
+        [
+          { "table": "categories", "id": "coffee" },
+          { "table": "categories", "id": "tea", "name": "Tea" },
+          { "table": "expenses", "id": "lunch", "category_id": "tea", "updated_at": 2000 }
+        ],
+        [{ "table": "categories", "id": "coffee", "updated_at": 1500, "deleted_at": 1500 }]
+      ],
+      "push": [{ "table": "expenses", "id": "lunch" }],
+      "outcomes": ["superseded"],
+      "stored": { "coffee": { "deleted_at": 1500 }, "lunch": { "category_id": "tea" } }
+    }
+  ]
+}

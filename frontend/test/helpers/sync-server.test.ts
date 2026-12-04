@@ -98,7 +98,7 @@ const runCase = async ({ before = [], push }: PushCase, defaults: PushCaseFile['
   return { ...answer, stored, fields };
 };
 
-describe.each(['category-names.json'])('fakeSyncServer, as the API, on %s', (file) => {
+describe.each(['push.json', 'category-names.json'])('fakeSyncServer, as the API, on %s', (file) => {
   const { defaults, cases } = readCases(file);
 
   it.each(cases)('$name', async (shared) => {
