@@ -1,0 +1,65 @@
+{
+  "description": "Whether an incoming change replaces the stored version of a row, by the conflict rules of sync (BR-OFF-05): a deletion wins over any edit and is never undone, otherwise the later updated_at wins, and on a tie the stored version stays. The API's Wins (backend/internal/application/contract_test.go) and the app's wins (frontend/test/domain/sync.test.ts) both run these cases. Times are milliseconds since the epoch.",
+  "cases": [
+    {
+      "name": "a later edit wins (BR-OFF-05)",
+      "incoming": { "updated_at": 2000, "deleted_at": null },
+      "stored": { "updated_at": 1000, "deleted_at": null },
+      "wins": true
+    },
+    {
+      "name": "an older edit loses (BR-OFF-05)",
+      "incoming": { "updated_at": 1000, "deleted_at": null },
+      "stored": { "updated_at": 2000, "deleted_at": null },
+      "wins": false
+    },
+    {
+      "name": "an edit at the same time loses, so pushing again changes nothing (BR-OFF-05)",
+      "incoming": { "updated_at": 1000, "deleted_at": null },
+      "stored": { "updated_at": 1000, "deleted_at": null },
+      "wins": false
+    },
+    {
+      "name": "a deletion older than the stored edit wins (BR-OFF-05)",
+      "incoming": { "updated_at": 1000, "deleted_at": 1000 },
+      "stored": { "updated_at": 2000, "deleted_at": null },
+      "wins": true
+    },
+    {
+      "name": "a deletion later than the stored edit wins (BR-OFF-05)",
+      "incoming": { "updated_at": 2000, "deleted_at": 2000 },
+      "stored": { "updated_at": 1000, "deleted_at": null },
+      "wins": true
+    },
+    {
+      "name": "a deletion at the same time as the stored edit wins (BR-OFF-05)",
+      "incoming": { "updated_at": 1000, "deleted_at": 1000 },
+      "stored": { "updated_at": 1000, "deleted_at": null },
+      "wins": true
+    },
+    {
+      "name": "an edit later than the stored deletion loses (BR-OFF-05)",
+      "incoming": { "updated_at": 3000, "deleted_at": null },
+      "stored": { "updated_at": 2000, "deleted_at": 2000 },
+      "wins": false
+    },
+    {
+      "name": "an edit older than the stored deletion loses (BR-OFF-05)",
+      "incoming": { "updated_at": 1000, "deleted_at": null },
+      "stored": { "updated_at": 2000, "deleted_at": 2000 },
+      "wins": false
+    },
+    {
+      "name": "a later deletion of a deleted row loses (BR-OFF-05)",
+      "incoming": { "updated_at": 3000, "deleted_at": 3000 },
+      "stored": { "updated_at": 2000, "deleted_at": 2000 },
+      "wins": false
+    },
+    {
+      "name": "the same deletion pushed again loses (BR-OFF-05)",
+      "incoming": { "updated_at": 2000, "deleted_at": 2000 },
+      "stored": { "updated_at": 2000, "deleted_at": 2000 },
+      "wins": false
+    }
+  ]
+}

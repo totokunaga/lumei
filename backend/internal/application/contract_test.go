@@ -1,11 +1,14 @@
 package application_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 	"go.yaml.in/yaml/v3"
 
@@ -99,5 +102,66 @@ func TestSyncContract(t *testing.T) {
 	runUseCaseTestCases(t, tests, func(*gomock.Controller) struct{} { return struct{}{} },
 		func(_ context.Context, _ struct{}, in specProperty) (specRule, error) {
 			return readSpecRule(in)
+		})
+}
+
+// winsCasesPath holds the cases of the conflict rules, from this package's
+// folder. The app's wins runs them too (frontend/test/domain/sync.test.ts), so
+// the device and the API can't come to disagree on which change wins.
+const winsCasesPath = "../../testdata/sync/wins.json"
+
+// syncVersion is the sync columns of a row in the shared cases.
+type syncVersion struct {
+	UpdatedAt int64  `json:"updated_at"`
+	DeletedAt *int64 `json:"deleted_at"`
+}
+
+// row returns a row with these sync columns.
+func (v syncVersion) row() application.SyncRow {
+	return application.SyncRow{UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt}
+}
+
+// winsInput is a change and the stored version it meets.
+type winsInput struct{ incoming, stored syncVersion }
+
+// readWinsCases reads the shared cases of the conflict rules. A field the
+// cases don't define fails the read, so a misspelled one can't go unnoticed.
+func readWinsCases(t *testing.T) []testUseCaseInput[winsInput, bool, struct{}] {
+	t.Helper()
+
+	raw, err := os.ReadFile(winsCasesPath)
+	require.NoError(t, err)
+	var file struct {
+		Description string `json:"description"`
+		Cases       []struct {
+			Name     string      `json:"name"`
+			Incoming syncVersion `json:"incoming"`
+			Stored   syncVersion `json:"stored"`
+			Wins     bool        `json:"wins"`
+		} `json:"cases"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	require.NoError(t, decoder.Decode(&file))
+	require.NotEmpty(t, file.Cases)
+
+	tests := make([]testUseCaseInput[winsInput, bool, struct{}], 0, len(file.Cases))
+	for _, c := range file.Cases {
+		tests = append(tests, testUseCaseInput[winsInput, bool, struct{}]{
+			name:           c.Name,
+			input:          winsInput{incoming: c.Incoming, stored: c.Stored},
+			expectedOutput: c.Wins,
+			assertFunc:     assertOutput[bool],
+		})
+	}
+	return tests
+}
+
+func TestWins(t *testing.T) {
+	t.Parallel()
+
+	runUseCaseTestCases(t, readWinsCases(t), func(*gomock.Controller) struct{} { return struct{}{} },
+		func(_ context.Context, _ struct{}, in winsInput) (bool, error) {
+			return application.Wins(in.incoming.row(), in.stored.row()), nil
 		})
 }
