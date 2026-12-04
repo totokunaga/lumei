@@ -87,6 +87,53 @@ export const categoryFilter = (categoryId: string): ExpenseFilter => ({
   categoryIds: [categoryId],
 });
 
+/** A filter the user chose, with the period it was chosen in; null before any. */
+export interface ChosenFilter {
+  periodId: string | null;
+  filter: ExpenseFilter;
+}
+
+/**
+ * Works out the filter the expense list applies (BR-EXP-10): the one chosen,
+ * while the period shown is the one it was chosen in and its expenses still
+ * match it. Another period shows every expense again. Chosen categories
+ * whose spending is all gone drop out, and with none left it shows every
+ * expense; so does "Big purchases" once the period has none.
+ * @param periodId The period shown; null for none.
+ * @param spending The period's spending by category.
+ * @param expenses The period's expenses.
+ * @returns The chosen filter itself while it still applies whole; otherwise
+ *   the categories left, or `ALL_EXPENSES`.
+ */
+export const reconcileFilter = (
+  chosen: ChosenFilter,
+  periodId: string | null,
+  spending: SpendingByCategory,
+  expenses: readonly Pick<CategorizedExpense, 'isBigPurchase'>[],
+): ExpenseFilter => {
+  const { filter } = chosen;
+  if (chosen.periodId !== periodId) {
+    return ALL_EXPENSES;
+  }
+  switch (filter.kind) {
+    case 'all':
+      return filter;
+    case 'bigPurchases':
+      return expenses.some((expense) => expense.isBigPurchase) ? filter : ALL_EXPENSES;
+    case 'categories': {
+      const categoryIds = filter.categoryIds.filter((id) =>
+        spending.categories.some((category) => category.categoryId === id),
+      );
+      if (categoryIds.length === 0) {
+        return ALL_EXPENSES;
+      }
+      return categoryIds.length === filter.categoryIds.length
+        ? filter
+        : { kind: 'categories', categoryIds };
+    }
+  }
+};
+
 /**
  * Keeps the expenses a filter shows, in their order (BR-EXP-10).
  * @returns The matching expenses; every one for `all`.

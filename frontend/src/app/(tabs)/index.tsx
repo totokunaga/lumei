@@ -19,10 +19,8 @@ import { ProgressChart } from '@/components/progress-chart';
 import { QUICK_ADD_SIZE, QuickAddButton } from '@/components/quick-add-button';
 import { RecordRow } from '@/components/record-row';
 import { ResultCard } from '@/components/result-card';
-
 import { CompactStatusBar } from '@/components/status-card';
 import { PeriodCard, TodayCard, WeekCard } from '@/components/status-cards';
-import type { EditableItem } from '@/components/summary-rows';
 import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
 import {
@@ -41,15 +39,18 @@ import {
   weekStatus,
 } from '@/domain/calculations';
 import type { IsoDate } from '@/domain/date';
-import { formatDayHeading, groupByDay, periodUse, todayUse, weekUse } from '@/domain/expense';
+import { formatDayHeading, periodUse, todayUse, weekUse } from '@/domain/expense';
+import { type HomeListItem, homeListItems, homeListKey } from '@/domain/home-list';
 import type { Minor } from '@/domain/money';
-import { formatPeriodName, inPeriod } from '@/domain/period';
+import { asOfDay, formatPeriodName, inPeriod } from '@/domain/period';
 import { periodAmount } from '@/domain/repeat';
 import {
   ALL_EXPENSES,
   categoryFilter,
+  type ChosenFilter,
   type ExpenseFilter,
   filterExpenses,
+  reconcileFilter,
   spendingByCategory,
 } from '@/domain/spending';
 import { takeExpenseAdded } from '@/lib/expense-added';
@@ -112,10 +113,10 @@ export default function HomeScreen() {
   // The rows slide in from the side of the list chosen, as the toggle orders them.
   const listSwitch = useListSwitch(list, LISTS);
   // The expense list's filter (BR-EXP-10), for the period it was chosen in.
-  const [chosenFilter, setChosenFilter] = useState<{
-    periodId: string | null;
-    filter: ExpenseFilter;
-  }>({ periodId: null, filter: ALL_EXPENSES });
+  const [chosenFilter, setChosenFilter] = useState<ChosenFilter>({
+    periodId: null,
+    filter: ALL_EXPENSES,
+  });
   const day = shownDay ?? today;
   // The status card in view, which the floating bar shows (BR-DSH-08).
   const [card, setCard] = useState(0);
@@ -149,13 +150,12 @@ export default function HomeScreen() {
         : [],
       status: records && current ? todayStatus(records, today) : null,
       week: records && current ? weekStatus(records, today) : null,
-      // A past period's totals as they stood at its end (BR-HIS-01).
-      summary: records && periodSummary(records, current ? today : records.period.end),
+      // A past period's totals and chart as they stood at its end (BR-HIS-01).
+      summary: records && periodSummary(records, asOfDay(records.period, today)),
       result: records && !current ? periodResult(records) : null,
-      // A past period's chart as it stood at its end (BR-HIS-01).
       chart:
         records &&
-        progressChart(records, current ? today : records.period.end, account.bigPurchaseSpread),
+        progressChart(records, asOfDay(records.period, today), account.bigPurchaseSpread),
     };
     // `version` changes with every write, so the records are read again then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -192,28 +192,10 @@ export default function HomeScreen() {
   }, [focused, reduceMotion]);
 
   // Another period, or a category whose expenses are all gone, shows every expense again.
-  const filter = ((): ExpenseFilter => {
-    const chosen = chosenFilter.filter;
-    if (chosenFilter.periodId !== (data.period?.id ?? null)) {
-      return ALL_EXPENSES;
-    }
-    if (chosen.kind === 'categories') {
-      // Drop chosen categories whose expenses are all gone; all again without any.
-      const categoryIds = chosen.categoryIds.filter((id) =>
-        data.spending.categories.some((c) => c.categoryId === id),
-      );
-      if (categoryIds.length === 0) {
-        return ALL_EXPENSES;
-      }
-      return categoryIds.length === chosen.categoryIds.length
-        ? chosen
-        : { kind: 'categories', categoryIds };
-    }
-    if (chosen.kind === 'bigPurchases' && !data.expenses.some((e) => e.isBigPurchase)) {
-      return ALL_EXPENSES;
-    }
-    return chosen;
-  })();
+  const filter = useMemo(
+    () => reconcileFilter(chosenFilter, data.period?.id ?? null, data.spending, data.expenses),
+    [chosenFilter, data],
+  );
   /** Filters the expense list, and shows it (BR-EXP-10). */
   const applyFilter = (next: ExpenseFilter) => {
     // Keep the chips where they are, however many rows the filter leaves.
@@ -221,12 +203,9 @@ export default function HomeScreen() {
     setChosenFilter({ periodId: data.period?.id ?? null, filter: next });
     setList('expenses');
   };
-  const filterKey = filter.kind === 'categories' ? filter.categoryIds.join() : filter.kind;
   const shownExpenses = useMemo(
     () => filterExpenses(data.expenses, filter),
-    // `filter` is rebuilt each render; its parts decide what it keeps.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data.expenses, filterKey],
+    [data.expenses, filter],
   );
 
   /** Shows a period, or the current one, which then follows today again. */
@@ -236,43 +215,17 @@ export default function HomeScreen() {
     setCard(0);
   };
   const money = useMoney(data.currency);
-  // Each day's heading, then its expenses or extra income, newest first
-  // (BR-DSH-06). The income list starts with the planned income, and the
-  // unfiltered expense list with the fixed expenses, which have no day or
-  // category for a filter to match.
-  const items = useMemo((): ListItem[] => {
-    if (list === 'expenses') {
-      const days = groupByDay(shownExpenses).flatMap((day): ListItem[] => [
-        { kind: 'day', date: day.date, total: day.total, income: false },
-        ...day.expenses.map((expense, index): ListItem => ({
-          kind: 'expense',
-          expense,
-          first: index === 0,
-          last: index === day.expenses.length - 1,
-        })),
-      ]);
-      if (filter.kind !== 'all') {
-        return days;
-      }
-      return [
-        { kind: 'planned', of: 'fixed-expenses' },
-        ...(days.length > 0 ? days : [{ kind: 'nothing' } as const]),
-      ];
-    }
-    const days = groupByDay(data.extraIncome).flatMap((day): ListItem[] => [
-      { kind: 'day', date: day.date, total: day.total, income: true },
-      ...day.expenses.map((income, index): ListItem => ({
-        kind: 'income',
-        income,
-        first: index === 0,
-        last: index === day.expenses.length - 1,
-      })),
-    ]);
-    return [
-      { kind: 'planned', of: 'income' },
-      ...(days.length > 0 ? days : [{ kind: 'nothing' } as const]),
-    ];
-  }, [list, shownExpenses, filter.kind, data.extraIncome]);
+  // The planned items, then each day's heading and its records (BR-DSH-06).
+  const items = useMemo(
+    (): ListItem[] =>
+      homeListItems({
+        list,
+        expenses: shownExpenses,
+        filtered: filter.kind !== 'all',
+        extraIncome: data.extraIncome,
+      }),
+    [list, shownExpenses, filter.kind, data.extraIncome],
+  );
   const openExpense = useCallback((id: string) => router.push(`/expense/${id}`), [router]);
   const removeExpense = useCallback(
     (id: string) => void deleteExpenseWithUndo(id, t('undo.expenseDeleted')),
@@ -580,20 +533,7 @@ export default function HomeScreen() {
           ref={listRef}
           testID="home-list"
           data={items}
-          keyExtractor={(item) => {
-            switch (item.kind) {
-              case 'day':
-                return `day-${item.income ? 'income' : 'expense'}-${item.date}`;
-              case 'expense':
-                return item.expense.id;
-              case 'income':
-                return item.income.id;
-              case 'planned':
-                return `planned-${item.of}`;
-              default:
-                return item.kind;
-            }
-          }}
+          keyExtractor={homeListKey}
           getItemType={(item) => item.kind}
           renderItem={renderItem}
           ListHeaderComponent={header}
@@ -785,15 +725,8 @@ function PeriodTitle({ name, onPress }: { name: string; onPress: () => void }) {
   );
 }
 
-/** An entry of the home screen's list: a day's heading, or one of its expenses. */
-type ListItem =
-  | { kind: 'day'; date: IsoDate; total: Minor; income: boolean }
-  | { kind: 'expense'; expense: ListedExpense; first: boolean; last: boolean }
-  | { kind: 'income'; income: ListedIncome; first: boolean; last: boolean }
-  /** The period's planned income or fixed expenses, as one card opening their editor. */
-  | { kind: 'planned'; of: Extract<EditableItem, 'income' | 'fixed-expenses'> }
-  /** What the list says without any day: no extra income, or no expenses yet. */
-  | { kind: 'nothing' };
+/** An entry of the home screen's list: a day's heading, one of its records, or the planned items. */
+type ListItem = HomeListItem<ListedExpense, ListedIncome>;
 
 /**
  * Renders the period's planned income or fixed expenses at the top of their

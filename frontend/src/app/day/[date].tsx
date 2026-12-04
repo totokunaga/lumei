@@ -17,7 +17,7 @@ import { useToday } from '@/db/use-today';
 import { progressChart } from '@/domain/calculations';
 import type { IsoDate } from '@/domain/date';
 import { carriesBigPurchaseShare, formatDayHeading } from '@/domain/expense';
-import { inPeriod } from '@/domain/period';
+import { asOfDay } from '@/domain/period';
 import { useMoney } from '@/lib/use-money';
 
 /**
@@ -43,12 +43,7 @@ export default function DayScreen() {
     const records = readPeriodRecords(db, date);
     // The chart as the home screen draws it: up to today, or a past period's last day.
     const chart =
-      records &&
-      progressChart(
-        records,
-        inPeriod(records.period, today) ? today : records.period.end,
-        account.bigPurchaseSpread,
-      );
+      records && progressChart(records, asOfDay(records.period, today), account.bigPurchaseSpread);
     return {
       currency: account.currency,
       day: chart?.days.find((day) => day.date === date) ?? null,

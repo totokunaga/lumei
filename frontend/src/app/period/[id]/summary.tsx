@@ -14,7 +14,7 @@ import { database } from '@/db/client';
 import { readAccount, readPeriodItems, readPeriodRecords } from '@/db/records';
 import { useToday } from '@/db/use-today';
 import { periodSummary } from '@/domain/calculations';
-import { formatPeriodName, formatPeriodRange, inPeriod } from '@/domain/period';
+import { asOfDay, formatPeriodName, formatPeriodRange, inPeriod } from '@/domain/period';
 import { useMoney } from '@/lib/use-money';
 
 /**
@@ -47,7 +47,7 @@ export default function PeriodSummaryScreen() {
       period,
       current,
       // A past period's totals as they stood at its end (BR-HIS-01).
-      summary: records && periodSummary(records, current ? today : records.period.end),
+      summary: records && periodSummary(records, asOfDay(records.period, today)),
     };
     // `version` changes with every write, so the records are read again then.
     // eslint-disable-next-line react-hooks/exhaustive-deps

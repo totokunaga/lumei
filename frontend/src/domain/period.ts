@@ -69,6 +69,15 @@ export const inPeriod = (period: Period, date: IsoDate): boolean =>
   period.start <= date && date <= period.end;
 
 /**
+ * Works out the day a period's numbers and chart stand at: today in the
+ * current period, and a past period's last day, as it stood at its end
+ * (BR-HIS-01).
+ * @returns `today` while the period includes it, else the period's end date.
+ */
+export const asOfDay = (period: Period, today: IsoDate): IsoDate =>
+  inPeriod(period, today) ? today : period.end;
+
+/**
  * Counts the days of a period (BR-CALC-01).
  * @returns The number of days from start to end, both included: 31 for Oct 25 – Nov 24.
  */
