@@ -34,7 +34,7 @@ Preconditions:
 
 ## Gotchas
 
-- Driven on 2026-11-25 for the list, delete unused with Undo, delete again, and delete used -> archive (evidence `~/.cache/lumei-verify/evidence/20261125-160906/`, `cat-*`). Add, clash, and reorder aren't driven yet.
+- Driven on 2026-11-25 for the list, delete unused with Undo, delete again, and deleting a used category, which archives it (evidence `~/.cache/lumei-verify/evidence/20261125-160906/`, `cat-*`). Add, clash, and reorder aren't driven yet.
 - Known bug seen on 2026-11-25: an Undo that lands before the deletion syncs goes up in the same push as the deletion. The API applies category deletions last, so the restored copy meets the old, not-yet-deleted name and comes back as `Beauty (2)` on server and device. Check the name after sync, not only the position.
 - The list draws under the transparent header on Android: the first row overlaps the `Categories` title, and the `Add category` row renders as `Add` (its text node still says `Add category`).
 - `adb shell input text` can't type most emoji. If the emoji field stays empty, report `cat-add` as blocked on emoji input rather than skipping the emoji; a name-only category isn't valid.

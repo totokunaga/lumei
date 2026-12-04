@@ -13,7 +13,7 @@ make run             # Run the server on the host against the compose Postgres (
 make test            # All tests with coverage, against a throwaway Postgres
 make test TEST_FLAGS="-run TestName"  # One test
 make lint            # golangci-lint v2 (lint-fix to auto-fix)
-make generate        # typespec → oapi-codegen → wire → mockgen
+make generate        # Run typespec, then oapi-codegen, wire, and mockgen
 make migrate-create NAME=<name>  # New migration pair from migration/template.*.sql
 make migrate-up      # Apply migrations to the dev database (also migrate-down, migrate-status, migrate-validate)
 make seed-expenses EMAIL=<email>  # Dev only: fill the user's current period until yesterday with random expenses under the spending limit (ARGS="-dry-run -seed 42")
@@ -84,7 +84,7 @@ interface/controller → application ← infrastructure/
 
 - Import groups: stdlib, third-party, then `github.com/totokunaga/lumei/backend`.
 - Every exported identifier needs a GoDoc comment (enforced by revive). Keep comments short.
-- Log with the `*Context` methods (`InfoContext`, `ErrorContext`, ...) inside a request so lines carry the `request_id`. Never log secrets. The logger redacts keys like `password` or `token`, but only as a backstop.
+- Log with the `*Context` methods (`InfoContext`, `ErrorContext`, ...) inside a request so lines carry the `request_id`. Never log secrets. The logger redacts keys like `password` or `token`, but don't rely on it.
 - Wrap errors with context: `fmt.Errorf("failed to ...: %w", err)`.
 - Don't edit generated files: `api/index.yaml`, `internal/interface/generated/`, `internal/mock/`, `internal/di/wire_gen.go`.
 
@@ -109,7 +109,7 @@ Run every test in parallel, integration and unit alike. Lint enforces this with 
   - Defaults the whole suite needs go in `TestMain`, which runs before any test starts (`setEnvDefaults`, `gin.SetMode(gin.TestMode)`).
 - **Give each case its own resources:** fresh mocks, its own server, and, if it changes data, its own data. Make the data unique to the case (e.g. a random email or ID, or a disposable database like `useDisposableDatabase`), and never assume a table is empty or holds only the case's rows. Never delete or truncate data other cases might be using.
 - **Don't wait on wall-clock time** (`time.Sleep`) to order events. Parallel runs are slower and less predictable. Synchronize on the event itself, or make the timeout tiny or huge so the outcome is certain.
-- **If a test truly can't be parallel,** say why at the call site: `//nolint:paralleltest // <reason>`. "It was easier" is not a reason. First try moving the shared state into the case.
+- **If a test can't run in parallel,** say why at the call site: `//nolint:paralleltest // <reason>`. "It was easier" is not a reason. First try moving the shared state into the case.
 
 ### What to test where
 
@@ -204,6 +204,6 @@ Shared assert helpers:
 | Repository | `assertOutput`, `assertError`, `assertErrorOnly`, `assertSentinel(sentinel)`, `assertWrappedNotSentinel(sentinels...)`, `emptyEnvSetup`, `newRepositoryMockDB` |
 
 - Write a custom `assertFunc` only when a shared helper can't express the check, e.g. `assertHealthReport` ignores measured timings.
-- Assert errors by identity (`errors.Is` via `assertSentinel` / `assertSentinelError`) when callers branch on them. Use message matching only for errors that are just wrapped.
+- Assert errors by identity (`errors.Is` via `assertSentinel` / `assertSentinelError`) when callers branch on them. Match on the message only for errors that are wrapped and never compared.
 - Use a fixed `time.Time` in expected values. Never compare against `time.Now()`.
 - Add a new helper to the layer's `helpers_test.go` when two or more test files need it. Lint skips `helpers_test.go`, so a helper with no users yet doesn't fail lint.

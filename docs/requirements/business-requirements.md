@@ -28,7 +28,7 @@ Habits seen across the 2026 tabs that the app must support:
 
 - A period runs from the 25th of the previous month to the 24th of the named month (e.g. `26Nov` is Oct 25 – Nov 24), matching payday.
 - Each new tab starts as a copy of the previous one: the same income and fixed expenses, with small edits (a price change, a cancelled subscription).
-- The saving target changes over time (¥300,000 → ¥350,000 → ¥400,000).
+- The saving target changes over time: ¥300,000, then ¥350,000, then ¥400,000.
 - Expenses use a small set of emoji categories. By frequency: 🍔 Eat Out, 🏪 Konbini, 🚇 Suica, 🛒 Grocery, 🤩 Friends, 🏔️ Leisure, 💊 Medical, 🧴 Beauty, 👘 Fashion.
 - Fixed expenses sometimes carry a note (e.g. "Tuition was originally ¥50,000").
 

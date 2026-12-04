@@ -1,4 +1,4 @@
-# Offline Sync
+# Offline sync
 
 How the mobile app saves changes on the device first and syncs them with the Go API, so the app works offline (BR-OFF-01 to BR-OFF-06, BR-NFR-04, BR-NFR-05).
 

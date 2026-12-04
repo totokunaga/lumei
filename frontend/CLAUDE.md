@@ -121,51 +121,51 @@ Import from `src/` with the `@/` alias (`@/api/generated`), not relative paths.
 
 ## Design
 
-Lumei should feel like a current, top-tier native app: modern platform materials, fluid motion, and moments of delight that make people want to come back and log a purchase. A plain, static screen is not done. Delight never comes at the cost of frame rate, battery, or accessibility.
+Lumei should look and move like a current native app, with the platform's own materials and eased motion. A plain, static screen is not done. No animation may cost frame rate, battery, or accessibility.
 
 ### Use the modern platform look
 
-- **iOS: Liquid Glass.** Build floating chrome (tab bar, toolbars, the quick-add button, sheets, overlays on top of content) from Liquid Glass.
-  - **Use native components first:** they get Liquid Glass for free.
+- **iOS: Liquid Glass.** Build floating chrome from Liquid Glass: the tab bar, toolbars, the quick-add button, sheets, and overlays on top of content.
+  - **Use native components first:** they draw Liquid Glass with no extra code.
     - Tabs: `NativeTabs` from `expo-router/native-tabs`, not a JS tab bar.
     - Native headers and form sheets: the `Stack` from `expo-router`.
     - System controls: `@expo/ui/swift-ui` (`Host`, `Button`, `Picker`, `DatePicker`, `ContextMenu`, `BottomSheet`, `GlassEffectContainer`).
   - **Custom glass surfaces:** `GlassView` from `expo-glass-effect`. Use `glassEffectStyle` `'regular'` for controls and `'clear'` over rich content, `isInteractive` for things the user presses, and `tintColor` for an accent.
-    - Wrap glass elements that sit near each other in a `GlassContainer` with `spacing`, so they merge and separate fluidly.
+    - Wrap glass elements that sit near each other in a `GlassContainer` with `spacing`, so shapes closer than `spacing` merge into one.
 - **Glass goes on the layer above the content, never on the content itself.** Lists, numbers, and charts sit on solid backgrounds; glass floats over them. Don't stack glass on glass, and keep text on glass short and bold enough to read over any backdrop.
 - **Always have a fallback.**
   - Render `GlassView` only when `isLiquidGlassAvailable()` and `isGlassEffectAPIAvailable()` are both true. Otherwise use a solid, slightly translucent surface with a hairline border.
   - Also use the solid surface when `AccessibilityInfo.isReduceTransparencyEnabled()` is true.
   - This is `GlassSurface` (`src/components/glass-surface.tsx`); use it rather than `GlassView` in screens.
-- **Android: Material 3 Expressive.** Don't imitate iOS glass on Android. Use `@expo/ui/jetpack-compose` components and Material You dynamic color, with expressive shapes and smooth eased motion (no bouncing). Keep layout and behavior the same on both platforms; only the materials differ.
-- **Icons:** SF Symbols on iOS and Material Symbols on Android through `SymbolView` from `expo-symbols`, not PNG icons. Animate symbols (e.g. a pulse on save, never a bounce) where it adds meaning.
+- **Android: Material 3 Expressive.** Don't imitate iOS glass on Android. Use `@expo/ui/jetpack-compose` components and Material You dynamic color, with expressive shapes and eased motion that never bounces. Keep layout and behavior the same on both platforms; only the materials differ.
+- **Icons:** SF Symbols on iOS and Material Symbols on Android through `SymbolView` from `expo-symbols`, not PNG icons. Animate a symbol when the animation tells the user something, e.g. a pulse on save. Never bounce one.
 - **Typography and layout:**
-  - **Type:** system fonts with Dynamic Type, bold and oversized for the key numbers. Today's allowance (BR-DSH) is the hero of the home screen.
+  - **Type:** system fonts with Dynamic Type, bold and oversized for the key numbers. Today's allowance (BR-DSH) is the largest number on the home screen.
   - **Shape and space:** generous spacing, large continuous corner radii, and safe-area-aware edge-to-edge layouts.
   - **Color:** a restrained palette with one vivid accent, and every color has a `dark:` variant.
 
-### Make it fascinating
+### Give every screen an animated moment
 
-Take in distinctive, current design ideas actively rather than defaulting to stock screens. Each new screen or feature should have at least one moment that feels alive. Good places for it in Lumei:
+Don't stop at stock screens. Each new screen or feature needs at least one animation that responds to the user or to changed data. Places for one in Lumei:
 
 - **Numbers that move:** today's allowance and the remaining amount count up or down to their new value instead of jumping.
 - **Feedback on every action:**
   - **No bouncing.** Don't use springs (`withSpring`, `.springify()`): motion eases to a stop without overshooting. Use `withTiming` with `EASE_OUT`, and the shared animations in `src/components/motion.ts` (`riseIn` for entrances, `listLayout` for list rows).
   - Buttons and cards scale slightly on press.
   - Saving an expense plays a short success animation with a haptic tap (`expo-haptics`, added with `bunx expo install` when first needed).
-  - Going over today's allowance gets a distinct, gentler haptic and color shift.
+  - Going over today's allowance plays a different, softer haptic and changes the number's color.
 - **Shared-element and layout transitions:**
   - Reanimated layout animations (`entering`, `exiting`, `layout`) for list rows being added, edited, or swiped away.
   - Native zoom and sheet transitions from `expo-router` between screens.
-- **Live charts (BR-CHT):** bars and the cumulative line draw in on first show and morph smoothly when data changes; dragging across the chart scrubs with haptic ticks.
-- **Celebrations at milestones:** reaching the saving target, or a streak of days under the allowance, gets a short, tasteful celebration (particles, a glow, an animated symbol), at most once per milestone.
-- **Depth and texture:** subtle gradients, glows, and parallax on scroll, kept quiet enough that the numbers stay the focus.
+- **Live charts (BR-CHT):** bars and the cumulative line draw in when the chart first appears and animate to their new shape when data changes; dragging across the chart scrubs with haptic ticks.
+- **Celebrations at milestones:** reaching the saving target, or a streak of days under the allowance, plays a celebration under 1 s, such as particles, a glow, or an animated symbol, at most once per milestone.
+- **Depth:** low-contrast gradients, glows, and parallax on scroll. The numbers stay the most visible thing on the screen.
 
-Keep every animation short (about 150–400 ms for feedback, under 1 s for celebrations) and interruptible. Motion must explain what happened; drop any animation that only decorates and slows the user down.
+Keep feedback animations to 150–400 ms and celebrations under 1 s, and let the user interrupt any of them. An animation shows what changed. Drop any animation that only decorates and makes the user wait.
 
 ### Keep it fast
 
-Target a steady 60 fps (120 fps on ProMotion devices) on a mid-range Android phone, not just the newest iPhone.
+Target a steady 60 fps (120 fps on ProMotion devices) on a mid-range Android phone as well as the newest iPhone.
 
 - **Animate on the UI thread:** Reanimated shared values, `useAnimatedStyle`, and worklets, or Reanimated 4's CSS animations and transitions. Never animate with `setState` or React `Animated` driven from JS.
   - **The one exception is counting numbers:** a text's content can't be animated on the UI thread. Show every displayed amount that can change with `CountingText` (`src/components/counting-text.tsx`), which counts in about 450 ms. Keep it to short texts like an amount, never inside list rows. Inputs don't count.
