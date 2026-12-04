@@ -123,8 +123,8 @@ Syncing runs only while the app is open (BR-OFF-03). There is no background sync
 
 1. The engine reads up to 200 pending rows the API hasn't rejected, oldest change first, with each row's `local_rev`.
 2. It sends `POST /sync/push` with the rows. Each row is sent whole: all its fields plus its sync columns, not just the fields that changed.
-3. The API locks the user's change counter for the rest of the transaction. That puts concurrent pushes from the user's devices in order, so each push's change numbers come after those of the push before it.
-4. For each row, the API validates it (types, amounts as minor-unit integers, the record belongs to the user, and an `updated_at` at most 5 minutes ahead of the API's clock) and applies the conflict rules below. A row that wins is stored with the next `change_seq`.
+3. The API validates each row on its own (types, amounts as minor-unit integers, and an `updated_at` at most 5 minutes ahead of the API's clock). Then it locks the user's change counter for the rest of the transaction. That puts concurrent pushes from the user's devices in order, so each push's change numbers come after those of the push before it.
+4. The API reads the stored versions of the valid rows, one query per table, and applies the conflict rules below to each row in order, after checking that the record belongs to the user. A row that wins is stored with the next `change_seq`. The API writes each table's winning rows in one statement, so even a push of 200 rows takes a few dozen statements while it holds the lock.
 5. The API answers with each row's outcome:
    - `applied`: the API now has this change.
    - `superseded`: the API already has a newer change, or a deletion. The next pull brings it.

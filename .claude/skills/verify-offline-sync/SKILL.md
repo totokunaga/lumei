@@ -50,15 +50,15 @@ If your diff touches a function in `scripts/coverage.txt`, or changes what a ste
 | Model (`LumeiSync.tla`) | Code |
 |-------------------------|------|
 | `Wins` | `application.Wins` in `backend/internal/application/sync.go`; `wins` in `frontend/src/domain/sync.ts` |
-| `PushApplied`, `ApplyAll`, `ApplyRow` | `SyncUsecase.Push` and `apply` (sync.go), inside `SyncRepository.Apply`'s one transaction that locks `sync_state` (`repository/sync.go`) |
+| `PushApplied`, `ApplyAll`, `ApplyRow` | `SyncUsecase.Push`, `applyAll`, and `apply` (sync.go), inside `SyncRepository.Apply`'s one transaction that locks `sync_state` (`repository/sync.go`). `ApplyRow` reads `S` where `apply` reads the push's view of the stored rows: `startPush` reads them, one query per table, and `save` adds each row the push stores. |
 | `ApplyOrder`, `Sorted` | `applyOrder` (sync.go); rows pushed oldest `updatedAt` first by `readOutgoing` (`frontend/src/sync/engine.ts`) |
-| `KeepUsedCategory`, `InUse` | `keepUsedCategory`, `SyncWriter.CategoryInUse` |
-| `ReviveCategory` | `reviveCategory`, via `saveCategoryAware` |
-| `Save`, `srv.seq`, `srv.n` | `syncWriter.Save` numbering rows with the user's next `change_seq` |
+| `KeepUsedCategory`, `InUse` | `keepUsedCategory`, with `readCategoriesInUse` calling `SyncWriter.CategoriesInUse` once before the deletions. Deletions are applied last, so no expense changes after that read. |
+| `ReviveCategory` | `reviveCategory`, via `save` |
+| `Save`, `srv.seq`, `srv.n` | `syncWriter.Save` numbering rows with the user's next `change_seq`. It holds rows back and writes each table's rows in one statement (`flush`) before the writer next reads that table (`FindAll`, `CategoriesInUse`) and before the commit, in the same transaction, so the commit is the same. |
 | `PushAnswered`, `sent` | `push` in engine.ts: clears `pending` where `localRev` is unchanged |
 | `CycleFails` | `syncOnce` ending `offline`/`failed` (no network, lost answer) |
 | `StartCycle`, one cycle per device | `requestSync` in `frontend/src/sync/scheduler.ts` |
-| `PullRead` | `SyncRepository.Changes`: one SELECT per table (`changesOf`), all in one read-only `REPEATABLE READ` transaction, so they see one snapshot |
+| `PullRead` | `SyncRepository.Changes`: one SELECT per table (`changes`), all in one read-only `REPEATABLE READ` transaction, so they see one snapshot |
 | `PullApplied`, `Keep` | `pull` and `applyPulled` in engine.ts: the page and the cursor in one SQLite transaction |
 | `Write`, `pend`, `rev` | `created` and `changed` in `frontend/src/db/records.ts` |
 | `AddExpense`, `EditExpense`, `DeleteExpense` | `addExpense` (picker offers `readCategories`), `updateExpense`, `deleteExpense` (BR-EXP-01, BR-EXP-06). The iOS shortcut's `ExpenseStore.addExpense` (BR-EXP-12) writes the same kind of row. |

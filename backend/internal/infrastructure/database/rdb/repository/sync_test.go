@@ -54,8 +54,7 @@ const syncRowID = "0199a6c5-3f4e-7c2a-9b1d-5e8f2a4c6d20"
 // counter at 0.
 func expectLocked(m syncRepoMocks) {
 	m.db.ExpectBegin()
-	m.db.ExpectExec(`INSERT INTO sync_state`).WillReturnResult(sqlmock.NewResult(0, 1))
-	m.db.ExpectQuery(`SELECT change_seq FROM sync_state`).
+	m.db.ExpectQuery(`INSERT INTO sync_state`).
 		WillReturnRows(sqlmock.NewRows([]string{"change_seq"}).AddRow(0))
 }
 
@@ -81,6 +80,38 @@ func saving(row application.SyncRow) applyFunc {
 	}
 }
 
+// savingThen returns an Apply callback that saves the row, then runs read.
+func savingThen(row application.SyncRow, read applyFunc) applyFunc {
+	return func(ctx context.Context, w application.SyncWriter) error {
+		if err := w.Save(ctx, row); err != nil {
+			return err
+		}
+		return read(ctx, w)
+	}
+}
+
+// findingAll returns an Apply callback that finds the rows of the table.
+func findingAll(table application.SyncTable) applyFunc {
+	return func(ctx context.Context, w application.SyncWriter) error {
+		_, err := w.FindAll(ctx, table, []string{syncRowID})
+		return err
+	}
+}
+
+// checkingNames returns an Apply callback that looks up the category names.
+func checkingNames(names ...string) applyFunc {
+	return func(ctx context.Context, w application.SyncWriter) error {
+		_, err := w.CategoryNamesTaken(ctx, names, syncRowID)
+		return err
+	}
+}
+
+// checkingInUse is an Apply callback that looks up whether a category is used.
+func checkingInUse(ctx context.Context, w application.SyncWriter) error {
+	_, err := w.CategoriesInUse(ctx, []string{syncRowID})
+	return err
+}
+
 func TestSyncRepository_Apply(t *testing.T) {
 	t.Parallel()
 
@@ -88,31 +119,22 @@ func TestSyncRepository_Apply(t *testing.T) {
 		ID: syncRowID, UpdatedAt: 1,
 		Record: application.ExpenseRecord{Amount: 1, CategoryID: syncRowID, Date: "2026-11-05", SpentAt: 1},
 	}
+	category := application.SyncRow{
+		ID: syncRowID, UpdatedAt: 1, Record: application.CategoryRecord{Name: "Coffee", Emoji: "☕"},
+	}
 	errCallback := errors.New("callback failed")
 
 	tests := []testRepositoryInput[applyFunc, struct{}, syncRepoMocks]{
-		{
-			name:  "wraps a failure to create the change counter",
-			input: saving(expense),
-			setupMocks: func(m syncRepoMocks) {
-				m.db.ExpectBegin()
-				m.db.ExpectExec(`INSERT INTO sync_state`).WillReturnError(errConnReset)
-				m.db.ExpectRollback()
-			},
-			expectedErrMsg: "failed to create the change counter",
-			assertFunc:     assertErrorOnly[struct{}],
-		},
 		{
 			name:  "wraps a failure to lock the change counter",
 			input: saving(expense),
 			setupMocks: func(m syncRepoMocks) {
 				m.db.ExpectBegin()
-				m.db.ExpectExec(`INSERT INTO sync_state`).WillReturnResult(sqlmock.NewResult(0, 1))
-				m.db.ExpectQuery(`SELECT change_seq FROM sync_state`).WillReturnError(errConnReset)
+				m.db.ExpectQuery(`INSERT INTO sync_state`).WillReturnError(errConnReset)
 				m.db.ExpectRollback()
 			},
 			expectedErrMsg: "failed to lock the change counter",
-			assertFunc:     assertErrorOnly[struct{}],
+			assertFunc:     assertWrappedNotSentinel[struct{}](translatedSentinels...),
 		},
 		{
 			name:  "rolls back when the callback fails",
@@ -137,11 +159,8 @@ func TestSyncRepository_Apply(t *testing.T) {
 			assertFunc:     assertErrorOnly[struct{}],
 		},
 		{
-			name: "fails to find a row of an unknown table",
-			input: func(ctx context.Context, w application.SyncWriter) error {
-				_, err := w.Find(ctx, "budgets", syncRowID)
-				return err
-			},
+			name:  "fails to find rows of an unknown table",
+			input: findingAll("budgets"),
 			setupMocks: func(m syncRepoMocks) {
 				expectLocked(m)
 				m.db.ExpectRollback()
@@ -151,39 +170,30 @@ func TestSyncRepository_Apply(t *testing.T) {
 		},
 		{
 			// The API logs the error, and logs leave out names (BR-NFR-02).
-			name: "wraps a failure to look up a category name, leaving the name out (BR-CAT-04, BR-NFR-02)",
-			input: func(ctx context.Context, w application.SyncWriter) error {
-				_, err := w.CategoryNameTaken(ctx, "Coffee", syncRowID)
-				return err
-			},
+			name:  "wraps a failure to look up category names, leaving the names out (BR-CAT-04, BR-NFR-02)",
+			input: checkingNames("Coffee", "Coffee (2)"),
 			setupMocks: func(m syncRepoMocks) {
 				expectLocked(m)
-				m.db.ExpectQuery(`SELECT EXISTS`).WillReturnError(errConnReset)
+				m.db.ExpectQuery(`SELECT .* FROM unnest`).WillReturnError(errConnReset)
 				m.db.ExpectRollback()
 			},
-			expectedErrMsg: "failed to look up a category name",
+			expectedErrMsg: "failed to look up category names",
 			assertFunc:     assertErrorWithout[struct{}]("Coffee"),
 		},
 		{
-			name: "wraps a failure to look up a category's expenses (BR-CAT-05)",
-			input: func(ctx context.Context, w application.SyncWriter) error {
-				_, err := w.CategoryInUse(ctx, syncRowID)
-				return err
-			},
+			name:  "wraps a failure to look up the expenses of categories (BR-CAT-05)",
+			input: checkingInUse,
 			setupMocks: func(m syncRepoMocks) {
 				expectLocked(m)
-				m.db.ExpectQuery(`SELECT EXISTS`).WillReturnError(errConnReset)
+				m.db.ExpectQuery(`SELECT DISTINCT category_id`).WillReturnError(errConnReset)
 				m.db.ExpectRollback()
 			},
-			expectedErrMsg: "failed to look up the expenses of category " + syncRowID,
+			expectedErrMsg: "failed to look up the expenses of the categories",
 			assertFunc:     assertErrorOnly[struct{}],
 		},
 		{
-			name: "wraps a failure to find a row",
-			input: func(ctx context.Context, w application.SyncWriter) error {
-				_, err := w.Find(ctx, application.TableExpenses, syncRowID)
-				return err
-			},
+			name:  "wraps a failure to find rows",
+			input: findingAll(application.TableExpenses),
 			setupMocks: func(m syncRepoMocks) {
 				expectLocked(m)
 				m.db.ExpectQuery(`SELECT .* FROM "expenses"`).WillReturnError(errConnReset)
@@ -191,6 +201,39 @@ func TestSyncRepository_Apply(t *testing.T) {
 			},
 			expectedErrMsg: "failed to select expenses",
 			assertFunc:     assertWrappedNotSentinel[struct{}](translatedSentinels...),
+		},
+		{
+			name:  "writes the saved rows of a table before finding its rows, failing with the write",
+			input: savingThen(expense, findingAll(application.TableExpenses)),
+			setupMocks: func(m syncRepoMocks) {
+				expectLocked(m)
+				m.db.ExpectExec(`INSERT INTO "expenses"`).WillReturnError(errConnReset)
+				m.db.ExpectRollback()
+			},
+			expectedErrMsg: "failed to upsert expenses",
+			assertFunc:     assertErrorOnly[struct{}],
+		},
+		{
+			name:  "writes the saved categories before looking up names, failing with the write (BR-CAT-04)",
+			input: savingThen(category, checkingNames("Tea")),
+			setupMocks: func(m syncRepoMocks) {
+				expectLocked(m)
+				m.db.ExpectExec(`INSERT INTO "categories"`).WillReturnError(errConnReset)
+				m.db.ExpectRollback()
+			},
+			expectedErrMsg: "failed to upsert categories",
+			assertFunc:     assertErrorOnly[struct{}],
+		},
+		{
+			name:  "writes the saved expenses before looking up used categories, failing with it (BR-CAT-05)",
+			input: savingThen(expense, checkingInUse),
+			setupMocks: func(m syncRepoMocks) {
+				expectLocked(m)
+				m.db.ExpectExec(`INSERT INTO "expenses"`).WillReturnError(errConnReset)
+				m.db.ExpectRollback()
+			},
+			expectedErrMsg: "failed to upsert expenses",
+			assertFunc:     assertErrorOnly[struct{}],
 		},
 		{
 			name:  "fails to save a record of an unknown table",
@@ -331,7 +374,7 @@ func TestSyncRepository_Apply(t *testing.T) {
 					WillReturnResult(sqlmock.NewErrorResult(errRowsAffected))
 				m.db.ExpectRollback()
 			},
-			expectedErrMsg: "failed to count the upserted rows",
+			expectedErrMsg: "failed to count the upserted expenses",
 			assertFunc:     assertErrorOnly[struct{}],
 		},
 		{
@@ -579,12 +622,17 @@ func TestSyncRepository_ApplyAgainstPostgres(t *testing.T) {
 		{
 			// A push holds the user's lock for its whole transaction, so each
 			// round trip delays the user's other devices too. The count is
-			// exact, so any change to it shows in review.
+			// exact, so any change to it shows in review: BEGIN and the lock,
+			// one read per table (8), one name look-up per category saved
+			// unarchived (8), each after writing the category saved before it
+			// (7), the used-category look-up after writing the expenses (2),
+			// the other tables' writes at the end (7), and the counter's
+			// update and COMMIT.
 			name:     "a push of 200 rows sends a fixed number of statements",
 			input:    fullPush,
 			postgres: true,
 			expectedOutput: pushCost{
-				statements: 585,
+				statements: 36,
 				outcomes: map[application.PushOutcome]int{
 					application.OutcomeApplied: application.MaxPushRows,
 				},

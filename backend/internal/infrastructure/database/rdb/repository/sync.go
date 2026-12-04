@@ -3,13 +3,13 @@ package repository
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect/pgdialect"
 
 	"github.com/totokunaga/lumei/backend/internal/application"
 )
@@ -277,12 +277,10 @@ func (m *extraIncomeModel) setRecord(r application.ExtraIncomeRecord) error {
 type syncTable interface {
 	// name returns the table's name.
 	name() application.SyncTable
-	// find returns the stored row with the ID, or ErrNotFound.
-	find(ctx context.Context, db bun.IDB, id string) (application.StoredRow, error)
-	// upsert inserts the row with the sync columns of base, or replaces the
-	// stored row with the ID if base's user owns it. It returns how many rows
-	// it changed.
-	upsert(ctx context.Context, db bun.IDB, base syncBase, record application.SyncRecord) (int64, error)
+	// findAll returns the stored rows with the IDs, by ID.
+	findAll(ctx context.Context, db bun.IDB, ids []string) (map[string]application.StoredRow, error)
+	// newBatch returns an empty batch of the table's rows to upsert.
+	newBatch() rowBatch
 	// changes returns up to limit of the user's rows changed after since,
 	// oldest change first.
 	changes(
@@ -337,52 +335,97 @@ func (tableOf[T, R, P]) name() application.SyncTable {
 	return r.Table()
 }
 
-// find implements syncTable.
-func (t tableOf[T, R, P]) find(ctx context.Context, db bun.IDB, id string) (application.StoredRow, error) {
-	m := P(new(T))
-	err := db.NewSelect().Model(m).Where("id = ?", id).Scan(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
-		return application.StoredRow{}, fmt.Errorf("no %s %s: %w", t.name(), id, application.ErrNotFound)
-	}
-	if err != nil {
-		return application.StoredRow{}, fmt.Errorf("failed to select %s %s: %w", t.name(), id, err)
-	}
-	return toStored[R](m), nil
-}
-
-// upsert implements syncTable. It never replaces another user's row: such
-// a save changes no row.
-func (tableOf[T, R, P]) upsert(
+// findAll implements syncTable.
+func (t tableOf[T, R, P]) findAll(
 	ctx context.Context,
 	db bun.IDB,
-	base syncBase,
-	record application.SyncRecord,
-) (int64, error) {
+	ids []string,
+) (map[string]application.StoredRow, error) {
 
+	var models []T
+	if err := db.NewSelect().Model(&models).Where("id IN (?)", bun.List(ids)).Scan(ctx); err != nil {
+		return nil, fmt.Errorf("failed to select %s: %w", t.name(), err)
+	}
+	found := make(map[string]application.StoredRow, len(models))
+	for i := range models {
+		row := toStored[R](P(&models[i]))
+		found[row.Row.ID] = row
+	}
+	return found, nil
+}
+
+// newBatch implements syncTable.
+func (tableOf[T, R, P]) newBatch() rowBatch {
+	return &batchOf[T, R, P]{at: map[string]int{}}
+}
+
+// rowBatch collects rows of one table to upsert in one statement.
+type rowBatch interface {
+	// add adds the row with the sync columns of base, in place of any row
+	// with its ID that the batch has.
+	add(base syncBase, record application.SyncRecord) error
+	// flush upserts the batch's rows and empties it. It never replaces
+	// another user's row: such a row fails the flush with ErrConflict.
+	flush(ctx context.Context, db bun.IDB) error
+}
+
+// batchOf is the rowBatch of the model T, whose records are R.
+type batchOf[T any, R application.SyncRecord, P interface {
+	*T
+	syncModel[R]
+}] struct {
+	models []T
+	// at is the index in models of each row's ID. One statement can't upsert
+	// a row twice, and the later version replaces the earlier one anyway.
+	at map[string]int
+}
+
+// add implements rowBatch.
+func (b *batchOf[T, R, P]) add(base syncBase, record application.SyncRecord) error {
 	r, ok := record.(R)
 	if !ok {
-		return 0, fmt.Errorf("unknown record type %T", record)
+		return fmt.Errorf("unknown record type %T", record)
 	}
-	m := P(new(T))
-	*m.base() = base
-	if err := m.setRecord(r); err != nil {
-		return 0, err
+	var m T
+	*P(&m).base() = base
+	if err := P(&m).setRecord(r); err != nil {
+		return err
 	}
+	if i, ok := b.at[base.ID]; ok {
+		b.models[i] = m
+		return nil
+	}
+	b.at[base.ID] = len(b.models)
+	b.models = append(b.models, m)
+	return nil
+}
+
+// flush implements rowBatch.
+func (b *batchOf[T, R, P]) flush(ctx context.Context, db bun.IDB) error {
+	if len(b.models) == 0 {
+		return nil
+	}
+	table := tableOf[T, R, P]{}.name()
 	res, err := db.NewInsert().
-		Model(m).
+		Model(&b.models).
 		On("CONFLICT (id) DO UPDATE").
 		Where("?TableAlias.user_id = EXCLUDED.user_id").
-		// The row is stored as sent, so there is nothing to read back.
+		// The rows are stored as sent, so there is nothing to read back.
 		Returning("NULL").
 		Exec(ctx)
 	if err != nil {
-		return 0, err
+		return fmt.Errorf("failed to upsert %s: %w", table, err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return 0, fmt.Errorf("failed to count the upserted rows: %w", err)
+		return fmt.Errorf("failed to count the upserted %s: %w", table, err)
 	}
-	return n, nil
+	if want := int64(len(b.models)); n < want {
+		return fmt.Errorf("%d of the %d %s rows belong to another user: %w",
+			want-n, want, table, application.ErrConflict)
+	}
+	b.models, b.at = b.models[:0], map[string]int{}
+	return nil
 }
 
 // changes implements syncTable.
@@ -434,6 +477,13 @@ func NewSyncRepository(db bun.IDB) *SyncRepository {
 	return &SyncRepository{db: db}
 }
 
+// lockChangeCounter creates the user's row in sync_state on the first push,
+// and locks it until the transaction ends, in one statement. The update
+// changes nothing but takes the row's lock, so it returns the counter that
+// the user's last push committed.
+const lockChangeCounter = "INSERT INTO sync_state (user_id) VALUES (?) " +
+	"ON CONFLICT (user_id) DO UPDATE SET change_seq = sync_state.change_seq RETURNING change_seq"
+
 // Apply locks the user's row in sync_state, creating it on the first push,
 // runs fn, and stores the counter fn advanced, all in one transaction.
 func (r *SyncRepository) Apply(
@@ -443,30 +493,25 @@ func (r *SyncRepository) Apply(
 ) error {
 
 	err := r.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		_, err := tx.NewRaw(
-			"INSERT INTO sync_state (user_id) VALUES (?) ON CONFLICT DO NOTHING", userID,
-		).Exec(ctx)
+		var seq int64
+		err := tx.NewRaw(lockChangeCounter, userID).Scan(ctx, &seq)
 		if sqlState(err) == foreignKeyViolation {
 			// The account was deleted after the access token was issued (BR-ACC-05).
-			return fmt.Errorf("failed to create the change counter: %w", application.ErrAccountGone)
+			return fmt.Errorf("failed to lock the change counter: %w", application.ErrAccountGone)
 		}
-		if err != nil {
-			return fmt.Errorf("failed to create the change counter: %w", err)
-		}
-		var seq int64
-		err = tx.NewRaw(
-			"SELECT change_seq FROM sync_state WHERE user_id = ? FOR UPDATE", userID,
-		).Scan(ctx, &seq)
 		if err != nil {
 			return fmt.Errorf("failed to lock the change counter: %w", err)
 		}
 
-		w := &syncWriter{tx: tx, userID: userID, seq: seq}
+		w := newSyncWriter(tx, userID, seq)
 		if err := fn(ctx, w); err != nil {
 			return err
 		}
 		if w.seq == seq {
 			return nil
+		}
+		if err := w.flushAll(ctx); err != nil {
+			return err
 		}
 		_, err = tx.NewRaw("UPDATE sync_state SET change_seq = ? WHERE user_id = ?", w.seq, userID).Exec(ctx)
 		if err != nil {
@@ -519,84 +564,139 @@ func (r *SyncRepository) Changes(
 }
 
 // syncWriter writes inside Apply's transaction, numbering each saved row
-// with the user's next change.
+// with the user's next change. It holds saved rows back, by table, and
+// upserts each table's rows in one statement before it next reads the table
+// and when the push ends. The change numbers are given when a row is saved,
+// so they follow the order of the saves however the rows are written.
 type syncWriter struct {
 	tx     bun.Tx
 	userID uuid.UUID
 	// seq is the user's last change number, advanced by every Save.
 	seq int64
+	// pending is the rows saved and not yet written, by table.
+	pending map[application.SyncTable]rowBatch
 }
 
-// Find returns the stored row of the table with the ID, or ErrNotFound.
-func (w *syncWriter) Find(
+// newSyncWriter creates a syncWriter for the user whose last change number
+// is seq.
+func newSyncWriter(tx bun.Tx, userID uuid.UUID, seq int64) *syncWriter {
+	w := &syncWriter{
+		tx: tx, userID: userID, seq: seq,
+		pending: make(map[application.SyncTable]rowBatch, len(syncTables)),
+	}
+	for _, t := range syncTables {
+		w.pending[t.name()] = t.newBatch()
+	}
+	return w
+}
+
+// FindAll returns the stored rows of the table with the IDs, by ID.
+func (w *syncWriter) FindAll(
 	ctx context.Context,
 	table application.SyncTable,
-	id string,
-) (application.StoredRow, error) {
+	ids []string,
+) (map[string]application.StoredRow, error) {
 
 	t, err := tableNamed(table)
 	if err != nil {
-		return application.StoredRow{}, err
+		return nil, err
 	}
-	return t.find(ctx, w.tx, id)
+	if err := w.pending[table].flush(ctx, w.tx); err != nil {
+		return nil, err
+	}
+	return t.findAll(ctx, w.tx, ids)
 }
 
-// Save inserts the row, or replaces the user's stored version. It never
-// replaces another user's row. Such a save affects no row and fails with
-// ErrConflict.
-func (w *syncWriter) Save(ctx context.Context, row application.SyncRow) error {
+// Save inserts the row, or replaces the user's stored version, when its
+// table's rows are next written. It never replaces another user's row: such a
+// row fails that write with ErrConflict.
+func (w *syncWriter) Save(_ context.Context, row application.SyncRow) error {
 	table := row.Record.Table()
-	t, err := tableNamed(table)
-	if err != nil {
-		return err
+	batch, ok := w.pending[table]
+	if !ok {
+		return fmt.Errorf("unknown table %q", table)
 	}
 	base := syncBase{
 		ID: row.ID, UserID: w.userID, UpdatedAt: row.UpdatedAt, DeletedAt: row.DeletedAt,
 		ChangeSeq: w.seq + 1,
 	}
-	n, err := t.upsert(ctx, w.tx, base, row.Record)
-	if err != nil {
-		return fmt.Errorf("failed to upsert %s %s: %w", table, row.ID, err)
-	}
-	if n == 0 {
-		return fmt.Errorf("%s %s belongs to another user: %w", table, row.ID, application.ErrConflict)
+	if err := batch.add(base, row.Record); err != nil {
+		return fmt.Errorf("failed to save %s %s: %w", table, row.ID, err)
 	}
 	w.seq++
 	return nil
 }
 
-// CategoryNameTaken reports whether one of the user's other categories, not
-// exceptID, has the name (BR-CAT-04). It counts archived categories and skips
-// deleted ones. It compares names the way the unique index on category names
-// does.
-func (w *syncWriter) CategoryNameTaken(ctx context.Context, name string, exceptID string) (bool, error) {
-	taken, err := w.tx.NewSelect().
-		Model((*categoryModel)(nil)).
-		Where("user_id = ?", w.userID).
-		Where("id <> ?", exceptID).
-		Where("deleted_at IS NULL").
-		Where("lower(btrim(name)) = lower(btrim(?))", name).
-		Exists(ctx)
-	if err != nil {
-		// The name stays out of the error, which is logged (BR-NFR-02).
-		return false, fmt.Errorf("failed to look up a category name: %w", err)
+// flushAll writes every table's rows that aren't written yet.
+func (w *syncWriter) flushAll(ctx context.Context) error {
+	for _, t := range syncTables {
+		if err := w.pending[t.name()].flush(ctx, w.tx); err != nil {
+			return err
+		}
 	}
-	return taken, nil
+	return nil
 }
 
-// CategoryInUse reports whether any of the user's expenses that aren't
-// deleted has the category (BR-CAT-05).
-func (w *syncWriter) CategoryInUse(ctx context.Context, categoryID string) (bool, error) {
-	used, err := w.tx.NewSelect().
-		Model((*expenseModel)(nil)).
-		Where("user_id = ?", w.userID).
-		Where("category_id = ?", categoryID).
-		Where("deleted_at IS NULL").
-		Exists(ctx)
-	if err != nil {
-		return false, fmt.Errorf("failed to look up the expenses of category %s: %w", categoryID, err)
+// CategoryNamesTaken returns which of the names one of the user's other
+// categories, not exceptID, has (BR-CAT-04). It counts archived categories
+// and skips deleted ones. It compares names the way the unique index on
+// category names does.
+func (w *syncWriter) CategoryNamesTaken(
+	ctx context.Context,
+	names []string,
+	exceptID string,
+) (map[string]bool, error) {
+
+	if err := w.pending[application.TableCategories].flush(ctx, w.tx); err != nil {
+		return nil, err
 	}
-	return used, nil
+	others := w.tx.NewSelect().
+		Model((*categoryModel)(nil)).
+		ColumnExpr("1").
+		Where("?TableAlias.user_id = ?", w.userID).
+		Where("?TableAlias.id <> ?", exceptID).
+		Where("?TableAlias.deleted_at IS NULL").
+		Where("lower(btrim(?TableAlias.name)) = lower(btrim(candidate.name))")
+	var taken []string
+	err := w.tx.NewSelect().
+		TableExpr("unnest(?::text[]) AS candidate (name)", pgdialect.Array(names)).
+		ColumnExpr("candidate.name").
+		Where("EXISTS (?)", others).
+		Scan(ctx, &taken)
+	if err != nil {
+		// The names stay out of the error, which is logged (BR-NFR-02).
+		return nil, fmt.Errorf("failed to look up category names: %w", err)
+	}
+	return setOf(taken), nil
+}
+
+// CategoriesInUse returns which of the categories any of the user's expenses
+// that aren't deleted has (BR-CAT-05).
+func (w *syncWriter) CategoriesInUse(ctx context.Context, ids []string) (map[string]bool, error) {
+	if err := w.pending[application.TableExpenses].flush(ctx, w.tx); err != nil {
+		return nil, err
+	}
+	var used []string
+	err := w.tx.NewSelect().
+		Model((*expenseModel)(nil)).
+		ColumnExpr("DISTINCT category_id").
+		Where("user_id = ?", w.userID).
+		Where("category_id IN (?)", bun.List(ids)).
+		Where("deleted_at IS NULL").
+		Scan(ctx, &used)
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up the expenses of the categories: %w", err)
+	}
+	return setOf(used), nil
+}
+
+// setOf returns the set of the values.
+func setOf(values []string) map[string]bool {
+	set := make(map[string]bool, len(values))
+	for _, v := range values {
+		set[v] = true
+	}
+	return set
 }
 
 // parseDate parses a `YYYY-MM-DD` date.

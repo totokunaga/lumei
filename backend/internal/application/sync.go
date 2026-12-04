@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -201,22 +202,25 @@ var ErrTooManyRows = fmt.Errorf("a push carries at most %d rows", MaxPushRows)
 // errInvalidRow is returned by Validate for a row that can't be stored.
 var errInvalidRow = errors.New("invalid row")
 
-// SyncWriter writes a user's records inside one push's transaction.
+// SyncWriter writes a user's records inside one push's transaction. Each of
+// its reads sees every row it saved before the read.
 type SyncWriter interface {
-	// Find returns the stored row of a table with the ID, whoever owns it, or
-	// ErrNotFound.
-	Find(ctx context.Context, table SyncTable, id string) (StoredRow, error)
+	// FindAll returns the stored rows of a table with the IDs, whoever owns
+	// them, by ID. It leaves out the IDs that have no row.
+	FindAll(ctx context.Context, table SyncTable, ids []string) (map[string]StoredRow, error)
 	// Save stores the row as the user's next change, replacing any stored
-	// version.
+	// version. The writer may hold the row back to write it together with
+	// other rows of its table, so a failure to write it can come from a later
+	// read or from the end of the push.
 	Save(ctx context.Context, row SyncRow) error
-	// CategoryNameTaken reports whether another of the user's categories has
-	// the name. It skips the category with exceptID and deleted categories, and
-	// counts archived ones. The match ignores case and surrounding spaces
-	// (BR-CAT-04).
-	CategoryNameTaken(ctx context.Context, name string, exceptID string) (bool, error)
-	// CategoryInUse reports whether any of the user's expenses that aren't
-	// deleted has the category (BR-CAT-05).
-	CategoryInUse(ctx context.Context, categoryID string) (bool, error)
+	// CategoryNamesTaken returns which of the names another of the user's
+	// categories has. It skips the category with exceptID and deleted
+	// categories, and counts archived ones. The match ignores case and
+	// surrounding spaces (BR-CAT-04).
+	CategoryNamesTaken(ctx context.Context, names []string, exceptID string) (map[string]bool, error)
+	// CategoriesInUse returns which of the categories any of the user's
+	// expenses that aren't deleted has (BR-CAT-05).
+	CategoriesInUse(ctx context.Context, ids []string) (map[string]bool, error)
 }
 
 // SyncRepository stores the users' synced records.
@@ -264,19 +268,37 @@ func (u *SyncUsecase) Push(ctx context.Context, rows []SyncRow) ([]PushResult, e
 	if len(rows) > MaxPushRows {
 		return nil, ErrTooManyRows
 	}
+	userID := principal.User.ID
 
+	// The checks need no stored row, so they run before the transaction.
 	latest := u.now().Add(MaxClockSkew).UnixMilli()
 	results := make([]PushResult, len(rows))
-	err := u.records.Apply(ctx, principal.User.ID, func(ctx context.Context, w SyncWriter) error {
-		for _, i := range applyOrder(rows) {
-			row := rows[i]
-			outcome, code, err := u.apply(ctx, w, principal.User.ID, row, latest)
-			if err != nil {
-				return err
-			}
-			results[i] = PushResult{Table: row.Record.Table(), ID: row.ID, Outcome: outcome, Code: code}
+	var checked []int
+	for i, row := range rows {
+		results[i] = PushResult{Table: row.Record.Table(), ID: row.ID}
+		if code := check(row, userID, latest); code != "" {
+			results[i].Outcome, results[i].Code = OutcomeRejected, code
+		} else {
+			checked = append(checked, i)
 		}
-		return nil
+	}
+
+	others, deletions := applyOrder(rows, checked)
+	err := u.records.Apply(ctx, userID, func(ctx context.Context, w SyncWriter) error {
+		p, err := startPush(ctx, w, userID, rows, checked)
+		if err != nil {
+			return err
+		}
+		if err := p.applyAll(ctx, rows, others, results); err != nil {
+			return err
+		}
+		if len(deletions) == 0 {
+			return nil
+		}
+		if err := p.readCategoriesInUse(ctx, rows, deletions); err != nil {
+			return err
+		}
+		return p.applyAll(ctx, rows, deletions, results)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to apply the pushed rows: %w", err)
@@ -284,41 +306,117 @@ func (u *SyncUsecase) Push(ctx context.Context, rows []SyncRow) ([]PushResult, e
 	return results, nil
 }
 
-// applyOrder returns the rows' indexes in the order to apply them: every
-// other row first, in the order pushed, then the category deletions.
-func applyOrder(rows []SyncRow) []int {
-	order := make([]int, 0, len(rows))
-	var deletions []int
-	for i, row := range rows {
-		if _, ok := row.Record.(CategoryRecord); ok && row.DeletedAt != nil {
+// applyOrder splits the indexes of the rows in the order to apply them: the
+// category deletions, and every other row before them, each in the order
+// pushed.
+func applyOrder(rows []SyncRow, indexes []int) (others, deletions []int) {
+	for _, i := range indexes {
+		if _, ok := rows[i].Record.(CategoryRecord); ok && rows[i].DeletedAt != nil {
 			deletions = append(deletions, i)
 		} else {
-			order = append(order, i)
+			others = append(others, i)
 		}
 	}
-	return append(order, deletions...)
+	return others, deletions
 }
 
-// apply validates one row, then stores it if it wins its conflict.
-func (*SyncUsecase) apply(
+// rowKey names a row of a synced table.
+type rowKey struct {
+	table SyncTable
+	id    string
+}
+
+// pushState is what one push knows of the user's stored rows: the ones its
+// rows can need, read before it applies any, and every row it saved since.
+type pushState struct {
+	w      SyncWriter
+	userID uuid.UUID
+	// stored is every stored row the push read or saved. The push never
+	// reads a row's ChangeSeq, so a saved row's is left at 0.
+	stored map[rowKey]StoredRow
+	// inUse is which of the deleted categories an expense has (BR-CAT-05).
+	inUse map[string]bool
+}
+
+// startPush reads, with one query per table, every stored row the rows at the
+// indexes can need: the rows themselves, and the categories of their expenses,
+// which an expense can bring back (BR-CAT-05).
+func startPush(
 	ctx context.Context,
 	w SyncWriter,
 	userID uuid.UUID,
-	row SyncRow,
-	latest int64,
-) (PushOutcome, string, error) {
+	rows []SyncRow,
+	indexes []int,
+) (*pushState, error) {
 
-	if code := check(row, userID, latest); code != "" {
-		return OutcomeRejected, code, nil
+	ids := map[SyncTable][]string{}
+	// tables keeps the order the rows name them in, so the reads always run in
+	// the same order.
+	var tables []SyncTable
+	need := func(table SyncTable, id string) {
+		if _, ok := ids[table]; !ok {
+			tables = append(tables, table)
+		}
+		ids[table] = append(ids[table], id)
+	}
+	for _, i := range indexes {
+		row := rows[i]
+		need(row.Record.Table(), row.ID)
+		if expense, ok := row.Record.(ExpenseRecord); ok && row.DeletedAt == nil {
+			need(TableCategories, expense.CategoryID)
+		}
 	}
 
-	stored, err := w.Find(ctx, row.Record.Table(), row.ID)
+	p := &pushState{w: w, userID: userID, stored: map[rowKey]StoredRow{}}
+	for _, table := range tables {
+		slices.Sort(ids[table])
+		found, err := w.FindAll(ctx, table, slices.Compact(ids[table]))
+		if err != nil {
+			return nil, fmt.Errorf("failed to find the stored %s: %w", table, err)
+		}
+		for id, row := range found {
+			p.stored[rowKey{table, id}] = row
+		}
+	}
+	return p, nil
+}
+
+// readCategoriesInUse reads which of the categories the deletions at the
+// indexes delete an expense still has. Every other row is applied by then, so
+// the answer holds for all the deletions.
+func (p *pushState) readCategoriesInUse(ctx context.Context, rows []SyncRow, deletions []int) error {
+	ids := make([]string, 0, len(deletions))
+	for _, i := range deletions {
+		ids = append(ids, rows[i].ID)
+	}
+	inUse, err := p.w.CategoriesInUse(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("failed to check whether the deleted categories are used: %w", err)
+	}
+	p.inUse = inUse
+	return nil
+}
+
+// applyAll applies the checked rows at the indexes, in order, and records
+// each one's outcome in results.
+func (p *pushState) applyAll(ctx context.Context, rows []SyncRow, indexes []int, results []PushResult) error {
+	for _, i := range indexes {
+		outcome, code, err := p.apply(ctx, rows[i])
+		if err != nil {
+			return err
+		}
+		results[i].Outcome, results[i].Code = outcome, code
+	}
+	return nil
+}
+
+// apply stores one checked row if it wins its conflict.
+func (p *pushState) apply(ctx context.Context, row SyncRow) (PushOutcome, string, error) {
+	stored, found := p.stored[rowKey{row.Record.Table(), row.ID}]
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case !found:
 		// A new record.
-	case err != nil:
-		return "", "", fmt.Errorf("failed to find %s %s: %w", row.Record.Table(), row.ID, err)
-	case stored.UserID != userID:
+	case stored.UserID != p.userID:
 		return OutcomeRejected, RejectNotOwned, nil
 	case changesCurrency(stored.Row, row):
 		return OutcomeRejected, RejectCurrencyChange, nil
@@ -326,29 +424,27 @@ func (*SyncUsecase) apply(
 		return OutcomeSuperseded, "", nil
 	}
 
-	row, err = keepUsedCategory(ctx, w, row)
-	if err != nil {
+	row = p.keepUsedCategory(row)
+	if err := p.save(ctx, row); err != nil {
 		return "", "", err
 	}
-	if err := saveCategoryAware(ctx, w, row); err != nil {
-		return "", "", err
-	}
-	if err := reviveCategory(ctx, w, userID, row); err != nil {
+	if err := p.reviveCategory(ctx, row); err != nil {
 		return "", "", err
 	}
 	return OutcomeApplied, "", nil
 }
 
-// saveCategoryAware stores the row, numbering a category's name first when
-// another category has it (BR-CAT-04).
-func saveCategoryAware(ctx context.Context, w SyncWriter, row SyncRow) error {
-	row, err := uniqueCategoryName(ctx, w, row)
+// save stores the row, numbering a category's name first when another category
+// has it (BR-CAT-04).
+func (p *pushState) save(ctx context.Context, row SyncRow) error {
+	row, err := uniqueCategoryName(ctx, p.w, row)
 	if err != nil {
 		return err
 	}
-	if err := w.Save(ctx, row); err != nil {
+	if err := p.w.Save(ctx, row); err != nil {
 		return fmt.Errorf("failed to save %s %s: %w", row.Record.Table(), row.ID, err)
 	}
+	p.stored[rowKey{row.Record.Table(), row.ID}] = StoredRow{Row: row, UserID: p.userID}
 	return nil
 }
 
@@ -357,23 +453,16 @@ func saveCategoryAware(ctx context.Context, w SyncWriter, row SyncRow) error {
 // recorded the expense before the deletion reached the API. The archive is
 // dated when the user deleted the category, unless the category was archived
 // already. Other rows are returned unchanged.
-func keepUsedCategory(ctx context.Context, w SyncWriter, row SyncRow) (SyncRow, error) {
+func (p *pushState) keepUsedCategory(row SyncRow) SyncRow {
 	category, ok := row.Record.(CategoryRecord)
-	if !ok || row.DeletedAt == nil {
-		return row, nil
-	}
-	used, err := w.CategoryInUse(ctx, row.ID)
-	if err != nil {
-		return SyncRow{}, fmt.Errorf("failed to check whether category %s is used: %w", row.ID, err)
-	}
-	if !used {
-		return row, nil
+	if !ok || row.DeletedAt == nil || !p.inUse[row.ID] {
+		return row
 	}
 	if category.ArchivedAt == nil {
 		category.ArchivedAt = row.DeletedAt
 	}
 	row.Record, row.DeletedAt = category, nil
-	return row, nil
+	return row
 }
 
 // reviveCategory restores, as archived, the deleted category of an expense that
@@ -382,67 +471,89 @@ func keepUsedCategory(ctx context.Context, w SyncWriter, row SyncRow) (SyncRow, 
 // undoes a deletion, so the expense keeps its category. The category is stored
 // as a new change, so every device pulls it back. Its name is numbered if
 // another category has taken the name since (BR-CAT-04).
-func reviveCategory(ctx context.Context, w SyncWriter, userID uuid.UUID, row SyncRow) error {
+func (p *pushState) reviveCategory(ctx context.Context, row SyncRow) error {
 	expense, ok := row.Record.(ExpenseRecord)
 	if !ok || row.DeletedAt != nil {
 		return nil
 	}
-	stored, err := w.Find(ctx, TableCategories, expense.CategoryID)
-	switch {
-	case errors.Is(err, ErrNotFound):
-		return nil
-	case err != nil:
-		return fmt.Errorf("failed to find category %s: %w", expense.CategoryID, err)
-	case stored.UserID != userID || stored.Row.DeletedAt == nil:
+	stored, found := p.stored[rowKey{TableCategories, expense.CategoryID}]
+	if !found || stored.UserID != p.userID || stored.Row.DeletedAt == nil {
 		return nil
 	}
 	revived := stored.Row
-	// Find on the categories table always returns a CategoryRecord.
+	// A row of the categories table always has a CategoryRecord.
 	category, _ := revived.Record.(CategoryRecord)
 	if category.ArchivedAt == nil {
 		category.ArchivedAt = revived.DeletedAt
 	}
 	revived.Record, revived.DeletedAt = category, nil
-	return saveCategoryAware(ctx, w, revived)
+	return p.save(ctx, revived)
 }
 
 // numberedName matches a name that already ends in a number, e.g. "Coffee (2)".
 var numberedName = regexp.MustCompile(`^(.*\S) \((\d+)\)$`)
 
-// maxNameNumber is the highest number uniqueCategoryName tries before giving up.
+// maxNameNumber is one more than the highest number uniqueCategoryName tries.
 const maxNameNumber = 1000
 
 // uniqueCategoryName gives a category the next free number in its name when
 // another of the user's categories already has the name, e.g. "Coffee (2)",
-// so the one that syncs later is renamed (BR-CAT-04). A name that already
-// ends in a number counts on from it: a clashing "Coffee (2)" becomes
-// "Coffee (3)". Other rows, and deletions, are returned unchanged.
+// so the one that syncs later is renamed (BR-CAT-04). Other rows, and
+// deletions, are returned unchanged.
 func uniqueCategoryName(ctx context.Context, w SyncWriter, row SyncRow) (SyncRow, error) {
 	category, ok := row.Record.(CategoryRecord)
 	if !ok || row.DeletedAt != nil {
 		return row, nil
 	}
 	name := strings.TrimSpace(category.Name)
+	free, err := freeCategoryName(ctx, w, row.ID, []string{name})
+	if err == nil && free == "" {
+		// Most names are free, so the numbered ones are looked up, all in one
+		// go, only when the name is taken.
+		free, err = freeCategoryName(ctx, w, row.ID, numberedNames(name))
+	}
+	if err != nil {
+		return SyncRow{}, err
+	}
+	if free == "" {
+		return SyncRow{}, fmt.Errorf("no free number for the name of category %s", row.ID)
+	}
+	category.Name = free
+	row.Record = category
+	return row, nil
+}
+
+// freeCategoryName returns the first of the names that no other category of
+// the user has but the one with the ID, or "" when they are all taken.
+func freeCategoryName(ctx context.Context, w SyncWriter, id string, names []string) (string, error) {
+	taken, err := w.CategoryNamesTaken(ctx, names, id)
+	if err != nil {
+		// The names stay out of the error, which is logged (BR-NFR-02).
+		return "", fmt.Errorf("failed to check a category name: %w", err)
+	}
+	for _, name := range names {
+		if !taken[name] {
+			return name, nil
+		}
+	}
+	return "", nil
+}
+
+// numberedNames returns the names to try, in order, for a category whose name
+// is taken: the name with each number from 2. A name that already ends in a
+// number counts on from it: a taken "Coffee (2)" tries "Coffee (3)" first.
+func numberedNames(name string) []string {
 	base, next := name, 2
 	if m := numberedName.FindStringSubmatch(name); m != nil {
 		if n, err := strconv.Atoi(m[2]); err == nil && n < maxNameNumber {
 			base, next = m[1], n+1
 		}
 	}
-	for candidate := name; next <= maxNameNumber; next++ {
-		taken, err := w.CategoryNameTaken(ctx, candidate, row.ID)
-		if err != nil {
-			// The name stays out of the error, which is logged (BR-NFR-02).
-			return SyncRow{}, fmt.Errorf("failed to check a category name: %w", err)
-		}
-		if !taken {
-			category.Name = candidate
-			row.Record = category
-			return row, nil
-		}
-		candidate = fmt.Sprintf("%s (%d)", base, next)
+	names := make([]string, 0, maxNameNumber-next)
+	for n := next; n < maxNameNumber; n++ {
+		names = append(names, fmt.Sprintf("%s (%d)", base, n))
 	}
-	return SyncRow{}, fmt.Errorf("no free number for the name of category %s", row.ID)
+	return names
 }
 
 // Pull returns up to PullLimit of the user's changes after since.

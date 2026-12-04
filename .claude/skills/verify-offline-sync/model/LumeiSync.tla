@@ -147,7 +147,7 @@ DeleteCategory(d, c) ==
 
 (***************************************************************************)
 (* The API's push: SyncUsecase.Push, apply, keepUsedCategory,              *)
-(* reviveCategory, SyncWriter.Save / CategoryInUse.                        *)
+(* reviveCategory, SyncWriter.Save / CategoriesInUse.                     *)
 (***************************************************************************)
 Save(S, r, row) ==
     [S EXCEPT !.row[r] = row, !.seq[r] = S.n + 1, !.n = S.n + 1]
