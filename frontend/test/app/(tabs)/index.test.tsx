@@ -4,6 +4,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import HomeScreen from '@/app/(tabs)/index';
+import { notifyChange } from '@/db/changes';
 import { database, openUserDatabase } from '@/db/client';
 import { newId } from '@/db/ids';
 import { addExpense, ensureCurrentPeriod, readCategories } from '@/db/records';
@@ -16,6 +17,7 @@ import {
   syncedRecords,
 } from '../../helpers/account';
 import { testUser } from '../../helpers/api';
+import { countStatements } from '../../helpers/database';
 
 // Only the clock is fake, at noon on Nov 15, 2026: the period is November, with 16 days left.
 const NOW = new Date(2026, 10, 15, 12);
@@ -237,6 +239,17 @@ describe('HomeScreen', () => {
 
     expectShown('Remaining today', '¥8,175');
     expectShown('Spent today', '¥1,200');
+  });
+
+  it('reads the period’s records again in 18 SQL statements after a write (BR-DSH-04)', async () => {
+    await finishedSetup();
+    await savedExpenses([{ amount: 1_000, date: '2026-11-10' }]);
+    await openUserDatabase(testUser.id);
+    await renderHome();
+
+    const statements = await countStatements(() => act(() => notifyChange('sync')));
+
+    expect(statements).toBe(18);
   });
 
   it('lists the period’s expenses, newest first (BR-DSH-06)', async () => {

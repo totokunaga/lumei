@@ -3,6 +3,7 @@
 // native. test/setup.ts loads it for every test. Each account keeps its
 // database until the test ends, so a test can close and reopen it as an app
 // restart would.
+import type { Logger } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/sql-js';
 import { migrate } from 'drizzle-orm/sql-js/migrator';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
@@ -14,13 +15,34 @@ let sqlJs: Promise<SqlJsStatic> | null = null;
 const databases = new Map<string, Database>();
 let current: string | null = null;
 
+/** How many SQL statements the test databases have run, for `countStatements`. */
+let statements = 0;
+
+/** Counts every statement Drizzle runs on a test database. */
+const logger: Logger = {
+  logQuery: () => {
+    statements += 1;
+  },
+};
+
+/**
+ * Counts the SQL statements the test databases run while `run` runs, e.g.
+ * how many reads a screen makes after a write.
+ * @returns e.g. 9.
+ */
+export const countStatements = async (run: () => unknown): Promise<number> => {
+  const before = statements;
+  await run();
+  return statements - before;
+};
+
 /**
  * Creates an in-memory database migrated from drizzle/.
  * @returns The database.
  */
 const migratedDatabase = async (): Promise<Database> => {
   sqlJs ??= initSqlJs();
-  const db = drizzle(new (await sqlJs).Database(), { schema });
+  const db = drizzle(new (await sqlJs).Database(), { schema, logger });
   migrate(db, { migrationsFolder: 'drizzle' });
   return db;
 };
