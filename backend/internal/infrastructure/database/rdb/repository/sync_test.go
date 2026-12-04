@@ -39,6 +39,12 @@ type unknownRecord struct{}
 func (unknownRecord) Table() application.SyncTable { return "budgets" }
 func (unknownRecord) Validate() error              { return nil }
 
+// mislabeledRecord claims the expenses table but isn't an expense.
+type mislabeledRecord struct{}
+
+func (mislabeledRecord) Table() application.SyncTable { return application.TableExpenses }
+func (mislabeledRecord) Validate() error              { return nil }
+
 // ptr returns a pointer to v.
 func ptr[T any](v T) *T { return &v }
 
@@ -187,13 +193,23 @@ func TestSyncRepository_Apply(t *testing.T) {
 			assertFunc:     assertWrappedNotSentinel[struct{}](translatedSentinels...),
 		},
 		{
-			name:  "fails to save a record of an unknown type",
+			name:  "fails to save a record of an unknown table",
 			input: saving(application.SyncRow{ID: syncRowID, UpdatedAt: 1, Record: unknownRecord{}}),
 			setupMocks: func(m syncRepoMocks) {
 				expectLocked(m)
 				m.db.ExpectRollback()
 			},
-			expectedErrMsg: "unknown record type",
+			expectedErrMsg: `unknown table "budgets"`,
+			assertFunc:     assertErrorOnly[struct{}],
+		},
+		{
+			name:  "fails to save a record of a type its table doesn't store",
+			input: saving(application.SyncRow{ID: syncRowID, UpdatedAt: 1, Record: mislabeledRecord{}}),
+			setupMocks: func(m syncRepoMocks) {
+				expectLocked(m)
+				m.db.ExpectRollback()
+			},
+			expectedErrMsg: "unknown record type repository.mislabeledRecord",
 			assertFunc:     assertErrorOnly[struct{}],
 		},
 		{
@@ -239,10 +255,10 @@ func TestSyncRepository_Apply(t *testing.T) {
 			name: "fails to save an income item with an invalid first payment date (BR-INC-07)",
 			input: saving(application.SyncRow{
 				ID: syncRowID, UpdatedAt: 1,
-				Record: application.IncomeRecord{
+				Record: application.IncomeRecord{PeriodItem: application.PeriodItem{
 					PeriodID: syncRowID, Name: "Salary",
 					RepeatEvery: ptr(2), RepeatUnit: ptr("week"), RepeatFrom: ptr("Nov 3"),
-				},
+				}},
 			}),
 			setupMocks: func(m syncRepoMocks) {
 				expectLocked(m)
@@ -255,10 +271,10 @@ func TestSyncRepository_Apply(t *testing.T) {
 			name: "fails to save a fixed expense with an invalid first charge date (BR-INC-07)",
 			input: saving(application.SyncRow{
 				ID: syncRowID, UpdatedAt: 1,
-				Record: application.FixedExpenseRecord{
+				Record: application.FixedExpenseRecord{PeriodItem: application.PeriodItem{
 					PeriodID: syncRowID, Name: "Cleaning",
 					RepeatEvery: ptr(2), RepeatUnit: ptr("week"), RepeatFrom: ptr("Nov 3"),
-				},
+				}},
 			}),
 			setupMocks: func(m syncRepoMocks) {
 				expectLocked(m)
@@ -533,12 +549,12 @@ func fullPush(userID string) (earlier [][]application.SyncRow, measured []applic
 	}
 	for range 3 {
 		measured = append(measured, syncRowAt(uuid.NewString(), 1, application.IncomeRecord{
-			PeriodID: period, Name: "Salary", Amount: 300000,
+			PeriodItem: application.PeriodItem{PeriodID: period, Name: "Salary", Amount: 300000},
 		}))
 	}
 	for range 5 {
 		measured = append(measured, syncRowAt(uuid.NewString(), 1, application.FixedExpenseRecord{
-			PeriodID: period, Name: "Rent", Amount: 85000,
+			PeriodItem: application.PeriodItem{PeriodID: period, Name: "Rent", Amount: 85000},
 		}))
 	}
 	// Edits every stored expense, each staying in its category.

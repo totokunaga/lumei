@@ -456,6 +456,16 @@ func TestPushChanges(t *testing.T) {
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
+			name: "400 invalid_request for a table that isn't a string",
+			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
+				t.Helper()
+
+				row := expense.with(syncRow{"table": 7})
+				return pushReq(newGoogleSession(t, ts).AccessToken, row), assertErrorCode("invalid_request")
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
 			name: "400 invalid_request for an amount that isn't an integer (BR-NFR-06)",
 			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
 				t.Helper()

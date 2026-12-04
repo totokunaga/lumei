@@ -98,40 +98,30 @@ type PeriodRecord struct {
 	EndDate   string
 }
 
-// IncomeRecord is an income item of a period (BR-INC-01).
-type IncomeRecord struct {
+// PeriodItem is an income or fixed expense item of a period (BR-INC-01,
+// BR-INC-02). The two kinds have the same fields and rules.
+type PeriodItem struct {
 	PeriodID string
 	Name     string
 	Amount   int64
 	Note     *string
 	Position int
-	// RepeatEvery, RepeatUnit, and RepeatFrom repeat it as they do a fixed
-	// expense, paid on each date instead of charged (BR-INC-07).
-	RepeatEvery *int
-	RepeatUnit  *string
-	RepeatFrom  *string
-	// Icon is one emoji, never empty, or nil for the default 💰, as a fixed
-	// expense's is (BR-INC-01).
-	Icon *string
-}
-
-// FixedExpenseRecord is a fixed expense item of a period (BR-INC-02).
-type FixedExpenseRecord struct {
-	PeriodID string
-	Name     string
-	Amount   int64
-	Note     *string
-	Position int
-	// RepeatEvery, RepeatUnit, and RepeatFrom are all nil for an item charged
-	// once in each period. Otherwise it is charged on RepeatFrom, a
+	// RepeatEvery, RepeatUnit, and RepeatFrom are all nil for an item counted
+	// once in each period. Otherwise it is charged or paid on RepeatFrom, a
 	// `YYYY-MM-DD` date, then every RepeatEvery (1 to 99) RepeatUnits after
 	// it, a unit being `day`, `week`, or `month` (BR-INC-07).
 	RepeatEvery *int
 	RepeatUnit  *string
 	RepeatFrom  *string
-	// Icon is one emoji, never empty, or nil for the default 💰 (BR-INC-02).
+	// Icon is one emoji, never empty, or nil for the default 💰.
 	Icon *string
 }
+
+// IncomeRecord is an income item of a period (BR-INC-01).
+type IncomeRecord struct{ PeriodItem }
+
+// FixedExpenseRecord is a fixed expense item of a period (BR-INC-02).
+type FixedExpenseRecord struct{ PeriodItem }
 
 // SavingTargetRecord is the saving target of a period (BR-TGT-01).
 type SavingTargetRecord struct {
@@ -558,17 +548,11 @@ func (r PeriodRecord) Validate() error {
 // Table implements SyncRecord.
 func (IncomeRecord) Table() SyncTable { return TableIncomes }
 
-// Validate implements SyncRecord.
-func (r IncomeRecord) Validate() error {
-	return valid(isID(r.PeriodID) && strings.TrimSpace(r.Name) != "" && r.Amount >= 0 && r.Position >= 0 &&
-		isRepeat(r.RepeatEvery, r.RepeatUnit, r.RepeatFrom) && isIcon(r.Icon))
-}
-
 // Table implements SyncRecord.
 func (FixedExpenseRecord) Table() SyncTable { return TableFixedExpenses }
 
-// Validate implements SyncRecord.
-func (r FixedExpenseRecord) Validate() error {
+// Validate implements SyncRecord for IncomeRecord and FixedExpenseRecord.
+func (r PeriodItem) Validate() error {
 	return valid(isID(r.PeriodID) && strings.TrimSpace(r.Name) != "" && r.Amount >= 0 && r.Position >= 0 &&
 		isRepeat(r.RepeatEvery, r.RepeatUnit, r.RepeatFrom) && isIcon(r.Icon))
 }

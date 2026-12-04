@@ -31,11 +31,13 @@ type syncBase struct {
 // base returns the sync columns, so every table model gets it by embedding.
 func (b *syncBase) base() *syncBase { return b }
 
-// syncModel is a row of a synced table.
-type syncModel interface {
+// syncModel is a row of the synced table whose records are R.
+type syncModel[R application.SyncRecord] interface {
 	base() *syncBase
 	// record returns the row's fields other than the sync columns.
-	record() application.SyncRecord
+	record() R
+	// setRecord sets those fields from r.
+	setRecord(r R) error
 }
 
 type settingsModel struct {
@@ -51,7 +53,7 @@ type settingsModel struct {
 	NextPeriodEnd *time.Time `bun:"next_period_end,type:date"`
 }
 
-func (m *settingsModel) record() application.SyncRecord {
+func (m *settingsModel) record() application.SettingsRecord {
 	return application.SettingsRecord{
 		Region:            m.Region,
 		Currency:          m.Currency,
@@ -60,6 +62,19 @@ func (m *settingsModel) record() application.SyncRecord {
 		SetupCompletedAt:  m.SetupCompletedAt,
 		NextPeriodEnd:     formatOptionalDate(m.NextPeriodEnd),
 	}
+}
+
+func (m *settingsModel) setRecord(r application.SettingsRecord) error {
+	nextEnd, err := parseOptionalDate(r.NextPeriodEnd)
+	if err != nil {
+		return err
+	}
+	*m = settingsModel{
+		syncBase: m.syncBase, Region: r.Region, Currency: r.Currency, PeriodStartDay: r.PeriodStartDay,
+		BigPurchaseSpread: r.BigPurchaseSpread, SetupCompletedAt: r.SetupCompletedAt,
+		NextPeriodEnd: nextEnd,
+	}
+	return nil
 }
 
 type categoryModel struct {
@@ -72,10 +87,18 @@ type categoryModel struct {
 	ArchivedAt *int64 `bun:"archived_at"`
 }
 
-func (m *categoryModel) record() application.SyncRecord {
+func (m *categoryModel) record() application.CategoryRecord {
 	return application.CategoryRecord{
 		Name: m.Name, Emoji: m.Emoji, Position: m.Position, ArchivedAt: m.ArchivedAt,
 	}
+}
+
+//nolint:unparam // syncModel's other tables can fail
+func (m *categoryModel) setRecord(r application.CategoryRecord) error {
+	*m = categoryModel{
+		syncBase: m.syncBase, Name: r.Name, Emoji: r.Emoji, Position: r.Position, ArchivedAt: r.ArchivedAt,
+	}
+	return nil
 }
 
 type periodModel struct {
@@ -86,56 +109,82 @@ type periodModel struct {
 	EndDate   time.Time `bun:"end_date,type:date"`
 }
 
-func (m *periodModel) record() application.SyncRecord {
+func (m *periodModel) record() application.PeriodRecord {
 	return application.PeriodRecord{StartDate: formatDate(m.StartDate), EndDate: formatDate(m.EndDate)}
+}
+
+func (m *periodModel) setRecord(r application.PeriodRecord) error {
+	start, err := parseDate(r.StartDate)
+	if err != nil {
+		return err
+	}
+	end, err := parseDate(r.EndDate)
+	if err != nil {
+		return err
+	}
+	*m = periodModel{syncBase: m.syncBase, StartDate: start, EndDate: end}
+	return nil
+}
+
+// periodItemColumns are the columns of a period's income or fixed expense
+// item, which have the same fields.
+type periodItemColumns struct {
+	PeriodID    string  `bun:"period_id"`
+	Name        string  `bun:"name"`
+	Amount      int64   `bun:"amount"`
+	Note        *string `bun:"note"`
+	Position    int     `bun:"position"`
+	RepeatEvery *int    `bun:"repeat_every"`
+	RepeatUnit  *string `bun:"repeat_unit"`
+	// RepeatFrom is a date column, or null.
+	RepeatFrom *time.Time `bun:"repeat_from,type:date"`
+	Icon       *string    `bun:"icon"`
+}
+
+func (c *periodItemColumns) item() application.PeriodItem {
+	return application.PeriodItem{
+		PeriodID: c.PeriodID, Name: c.Name, Amount: c.Amount, Note: c.Note, Position: c.Position,
+		RepeatEvery: c.RepeatEvery, RepeatUnit: c.RepeatUnit, RepeatFrom: formatOptionalDate(c.RepeatFrom),
+		Icon: c.Icon,
+	}
+}
+
+func (c *periodItemColumns) setItem(i application.PeriodItem) error {
+	repeatFrom, err := parseOptionalDate(i.RepeatFrom)
+	if err != nil {
+		return err
+	}
+	*c = periodItemColumns{
+		PeriodID: i.PeriodID, Name: i.Name, Amount: i.Amount, Note: i.Note, Position: i.Position,
+		RepeatEvery: i.RepeatEvery, RepeatUnit: i.RepeatUnit, RepeatFrom: repeatFrom, Icon: i.Icon,
+	}
+	return nil
 }
 
 type incomeModel struct {
 	bun.BaseModel `bun:"table:incomes"`
 	syncBase
-
-	PeriodID    string  `bun:"period_id"`
-	Name        string  `bun:"name"`
-	Amount      int64   `bun:"amount"`
-	Note        *string `bun:"note"`
-	Position    int     `bun:"position"`
-	RepeatEvery *int    `bun:"repeat_every"`
-	RepeatUnit  *string `bun:"repeat_unit"`
-	// RepeatFrom is a date column, or null.
-	RepeatFrom *time.Time `bun:"repeat_from,type:date"`
-	Icon       *string    `bun:"icon"`
+	periodItemColumns
 }
 
-func (m *incomeModel) record() application.SyncRecord {
-	return application.IncomeRecord{
-		PeriodID: m.PeriodID, Name: m.Name, Amount: m.Amount, Note: m.Note, Position: m.Position,
-		RepeatEvery: m.RepeatEvery, RepeatUnit: m.RepeatUnit, RepeatFrom: formatOptionalDate(m.RepeatFrom),
-		Icon: m.Icon,
-	}
+func (m *incomeModel) record() application.IncomeRecord {
+	return application.IncomeRecord{PeriodItem: m.item()}
 }
+
+func (m *incomeModel) setRecord(r application.IncomeRecord) error { return m.setItem(r.PeriodItem) }
 
 type fixedExpenseModel struct {
 	bun.BaseModel `bun:"table:fixed_expenses"`
 	syncBase
-
-	PeriodID    string  `bun:"period_id"`
-	Name        string  `bun:"name"`
-	Amount      int64   `bun:"amount"`
-	Note        *string `bun:"note"`
-	Position    int     `bun:"position"`
-	RepeatEvery *int    `bun:"repeat_every"`
-	RepeatUnit  *string `bun:"repeat_unit"`
-	// RepeatFrom is a date column, or null.
-	RepeatFrom *time.Time `bun:"repeat_from,type:date"`
-	Icon       *string    `bun:"icon"`
+	periodItemColumns
 }
 
-func (m *fixedExpenseModel) record() application.SyncRecord {
-	return application.FixedExpenseRecord{
-		PeriodID: m.PeriodID, Name: m.Name, Amount: m.Amount, Note: m.Note, Position: m.Position,
-		RepeatEvery: m.RepeatEvery, RepeatUnit: m.RepeatUnit, RepeatFrom: formatOptionalDate(m.RepeatFrom),
-		Icon: m.Icon,
-	}
+func (m *fixedExpenseModel) record() application.FixedExpenseRecord {
+	return application.FixedExpenseRecord{PeriodItem: m.item()}
+}
+
+func (m *fixedExpenseModel) setRecord(r application.FixedExpenseRecord) error {
+	return m.setItem(r.PeriodItem)
 }
 
 type savingTargetModel struct {
@@ -146,8 +195,14 @@ type savingTargetModel struct {
 	Amount   int64  `bun:"amount"`
 }
 
-func (m *savingTargetModel) record() application.SyncRecord {
+func (m *savingTargetModel) record() application.SavingTargetRecord {
 	return application.SavingTargetRecord{PeriodID: m.PeriodID, Amount: m.Amount}
+}
+
+//nolint:unparam // syncModel's other tables can fail
+func (m *savingTargetModel) setRecord(r application.SavingTargetRecord) error {
+	*m = savingTargetModel{syncBase: m.syncBase, PeriodID: r.PeriodID, Amount: r.Amount}
+	return nil
 }
 
 type expenseModel struct {
@@ -164,7 +219,7 @@ type expenseModel struct {
 	Longitude     *float64  `bun:"longitude"`
 }
 
-func (m *expenseModel) record() application.SyncRecord {
+func (m *expenseModel) record() application.ExpenseRecord {
 	return application.ExpenseRecord{
 		Amount:        m.Amount,
 		CategoryID:    m.CategoryID,
@@ -177,6 +232,19 @@ func (m *expenseModel) record() application.SyncRecord {
 	}
 }
 
+func (m *expenseModel) setRecord(r application.ExpenseRecord) error {
+	date, err := parseDate(r.Date)
+	if err != nil {
+		return err
+	}
+	*m = expenseModel{
+		syncBase: m.syncBase, Amount: r.Amount, CategoryID: r.CategoryID, Date: date, SpentAt: r.SpentAt,
+		IsBigPurchase: r.IsBigPurchase, Description: r.Description,
+		Latitude: r.Latitude, Longitude: r.Longitude,
+	}
+	return nil
+}
+
 type extraIncomeModel struct {
 	bun.BaseModel `bun:"table:extra_incomes"`
 	syncBase
@@ -187,112 +255,165 @@ type extraIncomeModel struct {
 	Description *string   `bun:"description"`
 }
 
-func (m *extraIncomeModel) record() application.SyncRecord {
+func (m *extraIncomeModel) record() application.ExtraIncomeRecord {
 	return application.ExtraIncomeRecord{
 		Amount: m.Amount, Date: formatDate(m.Date), ReceivedAt: m.ReceivedAt, Description: m.Description,
 	}
 }
 
-// emptyModel returns a model of the table to scan a row into.
-func emptyModel(table application.SyncTable) (syncModel, error) {
-	switch table {
-	case application.TableSettings:
-		return &settingsModel{}, nil
-	case application.TableCategories:
-		return &categoryModel{}, nil
-	case application.TablePeriods:
-		return &periodModel{}, nil
-	case application.TableIncomes:
-		return &incomeModel{}, nil
-	case application.TableFixedExpenses:
-		return &fixedExpenseModel{}, nil
-	case application.TableSavingTargets:
-		return &savingTargetModel{}, nil
-	case application.TableExpenses:
-		return &expenseModel{}, nil
-	case application.TableExtraIncomes:
-		return &extraIncomeModel{}, nil
+func (m *extraIncomeModel) setRecord(r application.ExtraIncomeRecord) error {
+	date, err := parseDate(r.Date)
+	if err != nil {
+		return err
 	}
-	return nil, fmt.Errorf("unknown table %q", table)
+	*m = extraIncomeModel{
+		syncBase: m.syncBase, Amount: r.Amount, Date: date, ReceivedAt: r.ReceivedAt,
+		Description: r.Description,
+	}
+	return nil
 }
 
-// toModel converts a row to its table's model, owned by userID at change seq.
-func toModel(row application.SyncRow, userID uuid.UUID, seq int64) (syncModel, error) {
-	base := syncBase{
-		ID: row.ID, UserID: userID, UpdatedAt: row.UpdatedAt, DeletedAt: row.DeletedAt, ChangeSeq: seq,
+// syncTable reads and writes one synced table.
+type syncTable interface {
+	// name returns the table's name.
+	name() application.SyncTable
+	// find returns the stored row with the ID, or ErrNotFound.
+	find(ctx context.Context, db bun.IDB, id string) (application.StoredRow, error)
+	// upsert inserts the row with the sync columns of base, or replaces the
+	// stored row with the ID if base's user owns it. It returns how many rows
+	// it changed.
+	upsert(ctx context.Context, db bun.IDB, base syncBase, record application.SyncRecord) (int64, error)
+	// changes returns up to limit of the user's rows changed after since,
+	// oldest change first.
+	changes(
+		ctx context.Context,
+		db bun.IDB,
+		userID uuid.UUID,
+		since int64,
+		limit int,
+	) ([]application.StoredRow, error)
+}
+
+// tableOf is the syncTable of the model T, whose records are R.
+type tableOf[T any, R application.SyncRecord, P interface {
+	*T
+	syncModel[R]
+}] struct{}
+
+// syncTableOf returns the syncTable of the model T, whose records are R.
+func syncTableOf[T any, R application.SyncRecord, P interface {
+	*T
+	syncModel[R]
+}]() syncTable {
+
+	return tableOf[T, R, P]{}
+}
+
+// syncTables are the synced tables, in the order a pull reads them.
+var syncTables = []syncTable{
+	syncTableOf[settingsModel, application.SettingsRecord](),
+	syncTableOf[categoryModel, application.CategoryRecord](),
+	syncTableOf[periodModel, application.PeriodRecord](),
+	syncTableOf[incomeModel, application.IncomeRecord](),
+	syncTableOf[fixedExpenseModel, application.FixedExpenseRecord](),
+	syncTableOf[savingTargetModel, application.SavingTargetRecord](),
+	syncTableOf[expenseModel, application.ExpenseRecord](),
+	syncTableOf[extraIncomeModel, application.ExtraIncomeRecord](),
+}
+
+// tableNamed returns the synced table with the name.
+func tableNamed(name application.SyncTable) (syncTable, error) {
+	for _, t := range syncTables {
+		if t.name() == name {
+			return t, nil
+		}
 	}
-	switch r := row.Record.(type) {
-	case application.SettingsRecord:
-		nextEnd, err := parseOptionalDate(r.NextPeriodEnd)
-		if err != nil {
-			return nil, err
-		}
-		return &settingsModel{
-			syncBase: base, Region: r.Region, Currency: r.Currency, PeriodStartDay: r.PeriodStartDay,
-			BigPurchaseSpread: r.BigPurchaseSpread, SetupCompletedAt: r.SetupCompletedAt,
-			NextPeriodEnd: nextEnd,
-		}, nil
-	case application.CategoryRecord:
-		return &categoryModel{
-			syncBase: base, Name: r.Name, Emoji: r.Emoji, Position: r.Position, ArchivedAt: r.ArchivedAt,
-		}, nil
-	case application.PeriodRecord:
-		start, err := parseDate(r.StartDate)
-		if err != nil {
-			return nil, err
-		}
-		end, err := parseDate(r.EndDate)
-		if err != nil {
-			return nil, err
-		}
-		return &periodModel{syncBase: base, StartDate: start, EndDate: end}, nil
-	case application.IncomeRecord:
-		repeatFrom, err := parseOptionalDate(r.RepeatFrom)
-		if err != nil {
-			return nil, err
-		}
-		return &incomeModel{
-			syncBase: base, PeriodID: r.PeriodID, Name: r.Name, Amount: r.Amount, Note: r.Note,
-			Position: r.Position, RepeatEvery: r.RepeatEvery, RepeatUnit: r.RepeatUnit,
-			RepeatFrom: repeatFrom, Icon: r.Icon,
-		}, nil
-	case application.FixedExpenseRecord:
-		repeatFrom, err := parseOptionalDate(r.RepeatFrom)
-		if err != nil {
-			return nil, err
-		}
-		return &fixedExpenseModel{
-			syncBase: base, PeriodID: r.PeriodID, Name: r.Name, Amount: r.Amount, Note: r.Note,
-			Position: r.Position, RepeatEvery: r.RepeatEvery, RepeatUnit: r.RepeatUnit,
-			RepeatFrom: repeatFrom, Icon: r.Icon,
-		}, nil
-	case application.SavingTargetRecord:
-		return &savingTargetModel{syncBase: base, PeriodID: r.PeriodID, Amount: r.Amount}, nil
-	case application.ExpenseRecord:
-		date, err := parseDate(r.Date)
-		if err != nil {
-			return nil, err
-		}
-		return &expenseModel{
-			syncBase: base, Amount: r.Amount, CategoryID: r.CategoryID, Date: date, SpentAt: r.SpentAt,
-			IsBigPurchase: r.IsBigPurchase, Description: r.Description,
-			Latitude: r.Latitude, Longitude: r.Longitude,
-		}, nil
-	case application.ExtraIncomeRecord:
-		date, err := parseDate(r.Date)
-		if err != nil {
-			return nil, err
-		}
-		return &extraIncomeModel{
-			syncBase: base, Amount: r.Amount, Date: date, ReceivedAt: r.ReceivedAt,
-			Description: r.Description,
-		}, nil
+	return nil, fmt.Errorf("unknown table %q", name)
+}
+
+// name implements syncTable. A record type names its table.
+func (tableOf[T, R, P]) name() application.SyncTable {
+	var r R
+	return r.Table()
+}
+
+// find implements syncTable.
+func (t tableOf[T, R, P]) find(ctx context.Context, db bun.IDB, id string) (application.StoredRow, error) {
+	m := P(new(T))
+	err := db.NewSelect().Model(m).Where("id = ?", id).Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return application.StoredRow{}, fmt.Errorf("no %s %s: %w", t.name(), id, application.ErrNotFound)
 	}
-	return nil, fmt.Errorf("unknown record type %T", row.Record)
+	if err != nil {
+		return application.StoredRow{}, fmt.Errorf("failed to select %s %s: %w", t.name(), id, err)
+	}
+	return toStored[R](m), nil
+}
+
+// upsert implements syncTable. It never replaces another user's row: such
+// a save changes no row.
+func (tableOf[T, R, P]) upsert(
+	ctx context.Context,
+	db bun.IDB,
+	base syncBase,
+	record application.SyncRecord,
+) (int64, error) {
+
+	r, ok := record.(R)
+	if !ok {
+		return 0, fmt.Errorf("unknown record type %T", record)
+	}
+	m := P(new(T))
+	*m.base() = base
+	if err := m.setRecord(r); err != nil {
+		return 0, err
+	}
+	res, err := db.NewInsert().
+		Model(m).
+		On("CONFLICT (id) DO UPDATE").
+		Where("?TableAlias.user_id = EXCLUDED.user_id").
+		// The row is stored as sent, so there is nothing to read back.
+		Returning("NULL").
+		Exec(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("failed to count the upserted rows: %w", err)
+	}
+	return n, nil
+}
+
+// changes implements syncTable.
+func (tableOf[T, R, P]) changes(
+	ctx context.Context,
+	db bun.IDB,
+	userID uuid.UUID,
+	since int64,
+	limit int,
+) ([]application.StoredRow, error) {
+
+	var models []T
+	err := db.NewSelect().
+		Model(&models).
+		Where("user_id = ?", userID).
+		Where("change_seq > ?", since).
+		Order("change_seq").
+		Limit(limit).
+		Scan(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to select the changes: %w", err)
+	}
+	rows := make([]application.StoredRow, 0, len(models))
+	for i := range models {
+		rows = append(rows, toStored[R](P(&models[i])))
+	}
+	return rows, nil
 }
 
 // toStored converts a scanned model to the row it stores.
-func toStored(m syncModel) application.StoredRow {
+func toStored[R application.SyncRecord](m syncModel[R]) application.StoredRow {
 	b := m.base()
 	return application.StoredRow{
 		Row: application.SyncRow{
@@ -378,34 +499,8 @@ func (r *SyncRepository) Changes(
 
 	var rows []application.StoredRow
 	err := r.db.RunInTx(ctx, pullSnapshot, func(ctx context.Context, tx bun.Tx) error {
-		readers := []func() ([]application.StoredRow, error){
-			func() ([]application.StoredRow, error) {
-				return changesOf[settingsModel](ctx, tx, userID, since, limit)
-			},
-			func() ([]application.StoredRow, error) {
-				return changesOf[categoryModel](ctx, tx, userID, since, limit)
-			},
-			func() ([]application.StoredRow, error) {
-				return changesOf[periodModel](ctx, tx, userID, since, limit)
-			},
-			func() ([]application.StoredRow, error) {
-				return changesOf[incomeModel](ctx, tx, userID, since, limit)
-			},
-			func() ([]application.StoredRow, error) {
-				return changesOf[fixedExpenseModel](ctx, tx, userID, since, limit)
-			},
-			func() ([]application.StoredRow, error) {
-				return changesOf[savingTargetModel](ctx, tx, userID, since, limit)
-			},
-			func() ([]application.StoredRow, error) {
-				return changesOf[expenseModel](ctx, tx, userID, since, limit)
-			},
-			func() ([]application.StoredRow, error) {
-				return changesOf[extraIncomeModel](ctx, tx, userID, since, limit)
-			},
-		}
-		for _, read := range readers {
-			got, err := read()
+		for _, t := range syncTables {
+			got, err := t.changes(ctx, tx, userID, since, limit)
 			if err != nil {
 				return err
 			}
@@ -419,37 +514,6 @@ func (r *SyncRepository) Changes(
 	slices.SortFunc(rows, func(a, b application.StoredRow) int { return int(a.ChangeSeq - b.ChangeSeq) })
 	if len(rows) > limit {
 		rows = rows[:limit]
-	}
-	return rows, nil
-}
-
-// changesOf reads up to limit of the user's rows of one table changed after
-// since, oldest change first.
-func changesOf[T any, P interface {
-	*T
-	syncModel
-}](
-	ctx context.Context,
-	db bun.IDB,
-	userID uuid.UUID,
-	since int64,
-	limit int,
-) ([]application.StoredRow, error) {
-
-	var models []T
-	err := db.NewSelect().
-		Model(&models).
-		Where("user_id = ?", userID).
-		Where("change_seq > ?", since).
-		Order("change_seq").
-		Limit(limit).
-		Scan(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to select the changes: %w", err)
-	}
-	rows := make([]application.StoredRow, 0, len(models))
-	for i := range models {
-		rows = append(rows, toStored(P(&models[i])))
 	}
 	return rows, nil
 }
@@ -470,45 +534,32 @@ func (w *syncWriter) Find(
 	id string,
 ) (application.StoredRow, error) {
 
-	m, err := emptyModel(table)
+	t, err := tableNamed(table)
 	if err != nil {
 		return application.StoredRow{}, err
 	}
-	err = w.tx.NewSelect().Model(m).Where("id = ?", id).Scan(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
-		return application.StoredRow{}, fmt.Errorf("no %s %s: %w", table, id, application.ErrNotFound)
-	}
-	if err != nil {
-		return application.StoredRow{}, fmt.Errorf("failed to select %s %s: %w", table, id, err)
-	}
-	return toStored(m), nil
+	return t.find(ctx, w.tx, id)
 }
 
 // Save inserts the row, or replaces the user's stored version. It never
 // replaces another user's row. Such a save affects no row and fails with
 // ErrConflict.
 func (w *syncWriter) Save(ctx context.Context, row application.SyncRow) error {
-	m, err := toModel(row, w.userID, w.seq+1)
+	table := row.Record.Table()
+	t, err := tableNamed(table)
 	if err != nil {
 		return err
 	}
-	res, err := w.tx.NewInsert().
-		Model(m).
-		On("CONFLICT (id) DO UPDATE").
-		Where("?TableAlias.user_id = EXCLUDED.user_id").
-		// The row is stored as sent, so there is nothing to read back.
-		Returning("NULL").
-		Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to upsert %s %s: %w", row.Record.Table(), row.ID, err)
+	base := syncBase{
+		ID: row.ID, UserID: w.userID, UpdatedAt: row.UpdatedAt, DeletedAt: row.DeletedAt,
+		ChangeSeq: w.seq + 1,
 	}
-	n, err := res.RowsAffected()
+	n, err := t.upsert(ctx, w.tx, base, row.Record)
 	if err != nil {
-		return fmt.Errorf("failed to count the upserted rows: %w", err)
+		return fmt.Errorf("failed to upsert %s %s: %w", table, row.ID, err)
 	}
 	if n == 0 {
-		return fmt.Errorf("%s %s belongs to another user: %w",
-			row.Record.Table(), row.ID, application.ErrConflict)
+		return fmt.Errorf("%s %s belongs to another user: %w", table, row.ID, application.ErrConflict)
 	}
 	w.seq++
 	return nil
