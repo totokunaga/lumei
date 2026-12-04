@@ -22,6 +22,16 @@ module.exports = defineConfig([
             'CallExpression[callee.property.name=/^(insert|update|delete)$/][callee.object.name=/^(db|tx)$/]',
           message: 'Write records through `write` in src/db/records/write.ts.',
         },
+        {
+          selector:
+            "CallExpression[callee.property.name=/^(insert|update|delete)$/][callee.object.property.name='db']",
+          message: 'Write records through `write` in src/db/records/write.ts.',
+        },
+        {
+          selector:
+            "CallExpression[callee.property.name=/^(insert|update|delete)$/][callee.object.callee.name='database']",
+          message: 'Write records through `write` in src/db/records/write.ts.',
+        },
       ],
     },
   },
