@@ -327,7 +327,9 @@ func TestSyncRepository_Changes(t *testing.T) {
 		{
 			name: "wraps a failure to read a table's changes",
 			setupMocks: func(m syncRepoMocks) {
+				m.db.ExpectBegin()
 				m.db.ExpectQuery(`SELECT .* FROM "settings"`).WillReturnError(errConnReset)
+				m.db.ExpectRollback()
 			},
 			expectedErrMsg: "failed to select the changes",
 			assertFunc:     assertErrorOnly[[]application.StoredRow],

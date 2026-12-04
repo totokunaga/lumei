@@ -359,9 +359,16 @@ func (r *SyncRepository) Apply(
 	return nil
 }
 
+// pullSnapshot makes every statement of a pull's transaction see the database
+// at one moment. A read-only transaction never fails to serialize at this
+// level, so a pull needs no retry.
+var pullSnapshot = &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
+
 // Changes reads up to limit changed rows from each table and merges them.
 // The change numbers are unique per user across tables, so the first limit
-// rows of the merge are exactly the user's next limit changes.
+// rows of the merge are exactly the user's next limit changes. The tables are
+// read in one snapshot: a push that commits between two of the reads would
+// otherwise number rows below the returned cursor that the pull missed.
 func (r *SyncRepository) Changes(
 	ctx context.Context,
 	userID uuid.UUID,
@@ -369,39 +376,45 @@ func (r *SyncRepository) Changes(
 	limit int,
 ) ([]application.StoredRow, error) {
 
-	readers := []func() ([]application.StoredRow, error){
-		func() ([]application.StoredRow, error) {
-			return changesOf[settingsModel](ctx, r.db, userID, since, limit)
-		},
-		func() ([]application.StoredRow, error) {
-			return changesOf[categoryModel](ctx, r.db, userID, since, limit)
-		},
-		func() ([]application.StoredRow, error) {
-			return changesOf[periodModel](ctx, r.db, userID, since, limit)
-		},
-		func() ([]application.StoredRow, error) {
-			return changesOf[incomeModel](ctx, r.db, userID, since, limit)
-		},
-		func() ([]application.StoredRow, error) {
-			return changesOf[fixedExpenseModel](ctx, r.db, userID, since, limit)
-		},
-		func() ([]application.StoredRow, error) {
-			return changesOf[savingTargetModel](ctx, r.db, userID, since, limit)
-		},
-		func() ([]application.StoredRow, error) {
-			return changesOf[expenseModel](ctx, r.db, userID, since, limit)
-		},
-		func() ([]application.StoredRow, error) {
-			return changesOf[extraIncomeModel](ctx, r.db, userID, since, limit)
-		},
-	}
 	var rows []application.StoredRow
-	for _, read := range readers {
-		got, err := read()
-		if err != nil {
-			return nil, err
+	err := r.db.RunInTx(ctx, pullSnapshot, func(ctx context.Context, tx bun.Tx) error {
+		readers := []func() ([]application.StoredRow, error){
+			func() ([]application.StoredRow, error) {
+				return changesOf[settingsModel](ctx, tx, userID, since, limit)
+			},
+			func() ([]application.StoredRow, error) {
+				return changesOf[categoryModel](ctx, tx, userID, since, limit)
+			},
+			func() ([]application.StoredRow, error) {
+				return changesOf[periodModel](ctx, tx, userID, since, limit)
+			},
+			func() ([]application.StoredRow, error) {
+				return changesOf[incomeModel](ctx, tx, userID, since, limit)
+			},
+			func() ([]application.StoredRow, error) {
+				return changesOf[fixedExpenseModel](ctx, tx, userID, since, limit)
+			},
+			func() ([]application.StoredRow, error) {
+				return changesOf[savingTargetModel](ctx, tx, userID, since, limit)
+			},
+			func() ([]application.StoredRow, error) {
+				return changesOf[expenseModel](ctx, tx, userID, since, limit)
+			},
+			func() ([]application.StoredRow, error) {
+				return changesOf[extraIncomeModel](ctx, tx, userID, since, limit)
+			},
 		}
-		rows = append(rows, got...)
+		for _, read := range readers {
+			got, err := read()
+			if err != nil {
+				return err
+			}
+			rows = append(rows, got...)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the changes: %w", err)
 	}
 	slices.SortFunc(rows, func(a, b application.StoredRow) int { return int(a.ChangeSeq - b.ChangeSeq) })
 	if len(rows) > limit {
