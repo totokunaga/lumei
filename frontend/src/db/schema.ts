@@ -1,7 +1,15 @@
 // The on-device database (see docs/architecture/offline-sync.md). Screens read
 // and write only these tables; the sync engine (`src/sync/`) sends the rows
 // marked pending to the API. One database file holds one account's data.
-import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import {
+  type AnySQLiteColumn,
+  index,
+  integer,
+  real,
+  sqliteTable,
+  text,
+} from 'drizzle-orm/sqlite-core';
 
 import type { BigPurchaseSpread } from '@/domain/calculations';
 import type { CurrencyCode } from '@/domain/money';
@@ -33,92 +41,133 @@ const syncColumns = () => ({
   syncError: text('sync_error'),
 });
 
+/**
+ * Indexes a table's pending rows by when they changed, so the sync engine
+ * finds the rows to push, oldest first, and counts the changes not yet
+ * synced (BR-OFF-04) without reading the synced ones, which are nearly all.
+ * @returns The partial index `<table>_pending`.
+ */
+const pendingIndex = (table: string, columns: { updatedAt: AnySQLiteColumn }) =>
+  index(`${table}_pending`)
+    .on(columns.updatedAt)
+    .where(sql`pending = 1`);
+
 /** The account's settings: one row, whose ID is the user ID. */
-export const settings = sqliteTable('settings', {
-  ...syncColumns(),
-  /** The region whose default categories the account started with (BR-SET-06), e.g. `jp`. */
-  region: text('region').notNull(),
-  /** The account currency (BR-SET-03), which can't change (BR-SET-04). */
-  currency: text('currency').$type<CurrencyCode>().notNull(),
-  /** The day of the month periods start on, 1–31 (BR-PER-01). */
-  periodStartDay: integer('period_start_day').notNull(),
-  /** How big purchases are spread (BR-SET-05): `daysLeft` or `wholePeriod`. */
-  bigPurchaseSpread: text('big_purchase_spread').$type<BigPurchaseSpread>().notNull(),
-  /** When setup finished (BR-ACC-06), in milliseconds since the epoch. */
-  setupCompletedAt: integer('setup_completed_at').notNull(),
-  /**
-   * The end date of the next period, when a start-day change added the days
-   * before the new start to it (BR-PER-05); null otherwise.
-   */
-  nextPeriodEnd: text('next_period_end'),
-});
+export const settings = sqliteTable(
+  'settings',
+  {
+    ...syncColumns(),
+    /** The region whose default categories the account started with (BR-SET-06), e.g. `jp`. */
+    region: text('region').notNull(),
+    /** The account currency (BR-SET-03), which can't change (BR-SET-04). */
+    currency: text('currency').$type<CurrencyCode>().notNull(),
+    /** The day of the month periods start on, 1–31 (BR-PER-01). */
+    periodStartDay: integer('period_start_day').notNull(),
+    /** How big purchases are spread (BR-SET-05): `daysLeft` or `wholePeriod`. */
+    bigPurchaseSpread: text('big_purchase_spread').$type<BigPurchaseSpread>().notNull(),
+    /** When setup finished (BR-ACC-06), in milliseconds since the epoch. */
+    setupCompletedAt: integer('setup_completed_at').notNull(),
+    /**
+     * The end date of the next period, when a start-day change added the days
+     * before the new start to it (BR-PER-05); null otherwise.
+     */
+    nextPeriodEnd: text('next_period_end'),
+  },
+  (table) => [pendingIndex('settings', table)],
+);
 
 /** The user's categories (BR-CAT-01 to BR-CAT-03). */
-export const categories = sqliteTable('categories', {
-  ...syncColumns(),
-  name: text('name').notNull(),
-  emoji: text('emoji').notNull(),
-  /** Display order when recording an expense, from 0 (BR-CAT-02). */
-  position: integer('position').notNull(),
-  /** When the user archived it (BR-CAT-03); null while active. */
-  archivedAt: integer('archived_at'),
-});
+export const categories = sqliteTable(
+  'categories',
+  {
+    ...syncColumns(),
+    name: text('name').notNull(),
+    emoji: text('emoji').notNull(),
+    /** Display order when recording an expense, from 0 (BR-CAT-02). */
+    position: integer('position').notNull(),
+    /** When the user archived it (BR-CAT-03); null while active. */
+    archivedAt: integer('archived_at'),
+  },
+  (table) => [pendingIndex('categories', table)],
+);
 
 /** Saving periods (BR-PER-01 to BR-PER-03). Dates are `YYYY-MM-DD`, both inclusive. */
-export const periods = sqliteTable('periods', {
-  ...syncColumns(),
-  startDate: text('start_date').notNull(),
-  endDate: text('end_date').notNull(),
-});
+export const periods = sqliteTable(
+  'periods',
+  {
+    ...syncColumns(),
+    startDate: text('start_date').notNull(),
+    endDate: text('end_date').notNull(),
+  },
+  (table) => [pendingIndex('periods', table)],
+);
 
 /**
  * Income items of a period (BR-INC-01, BR-INC-07). Amounts are in minor
  * units (BR-NFR-06), of one payment.
  */
-export const incomes = sqliteTable('incomes', {
-  ...syncColumns(),
-  periodId: text('period_id').notNull(),
-  name: text('name').notNull(),
-  amount: integer('amount').notNull(),
-  /** An optional note, e.g. "After tax"; null when empty. */
-  note: text('note'),
-  /** Display order in the period, from 0. */
-  position: integer('position').notNull(),
-  /** Its repeat (BR-INC-07), as a fixed expense's: all three null for once in each period. */
-  repeatEvery: integer('repeat_every'),
-  repeatUnit: text('repeat_unit').$type<RepeatUnit>(),
-  repeatFrom: text('repeat_from'),
-  /** Its icon, one emoji (BR-INC-01), or null for the default 💰 (`itemIcon`). */
-  icon: text('icon'),
-});
+export const incomes = sqliteTable(
+  'incomes',
+  {
+    ...syncColumns(),
+    periodId: text('period_id').notNull(),
+    name: text('name').notNull(),
+    amount: integer('amount').notNull(),
+    /** An optional note, e.g. "After tax"; null when empty. */
+    note: text('note'),
+    /** Display order in the period, from 0. */
+    position: integer('position').notNull(),
+    /** Its repeat (BR-INC-07), as a fixed expense's: all three null for once in each period. */
+    repeatEvery: integer('repeat_every'),
+    repeatUnit: text('repeat_unit').$type<RepeatUnit>(),
+    repeatFrom: text('repeat_from'),
+    /** Its icon, one emoji (BR-INC-01), or null for the default 💰 (`itemIcon`). */
+    icon: text('icon'),
+  },
+  (table) => [index('incomes_period_id').on(table.periodId), pendingIndex('incomes', table)],
+);
 
 /** Fixed expense items of a period (BR-INC-02, BR-INC-07). Amounts are in minor units, of one charge. */
-export const fixedExpenses = sqliteTable('fixed_expenses', {
-  ...syncColumns(),
-  periodId: text('period_id').notNull(),
-  name: text('name').notNull(),
-  amount: integer('amount').notNull(),
-  note: text('note'),
-  /** Display order in the period, from 0. */
-  position: integer('position').notNull(),
-  /**
-   * Its repeat (BR-INC-07), all three null for one charged once in each
-   * period: charged on `repeatFrom` (`YYYY-MM-DD`), then every `repeatEvery`
-   * (1–99) `repeatUnit`s (`day`, `week`, or `month`). `parseRepeat` reads them.
-   */
-  repeatEvery: integer('repeat_every'),
-  repeatUnit: text('repeat_unit').$type<RepeatUnit>(),
-  repeatFrom: text('repeat_from'),
-  /** Its icon, one emoji (BR-INC-02), or null for the default 💰 (`itemIcon`). */
-  icon: text('icon'),
-});
+export const fixedExpenses = sqliteTable(
+  'fixed_expenses',
+  {
+    ...syncColumns(),
+    periodId: text('period_id').notNull(),
+    name: text('name').notNull(),
+    amount: integer('amount').notNull(),
+    note: text('note'),
+    /** Display order in the period, from 0. */
+    position: integer('position').notNull(),
+    /**
+     * Its repeat (BR-INC-07), all three null for one charged once in each
+     * period: charged on `repeatFrom` (`YYYY-MM-DD`), then every `repeatEvery`
+     * (1–99) `repeatUnit`s (`day`, `week`, or `month`). `parseRepeat` reads them.
+     */
+    repeatEvery: integer('repeat_every'),
+    repeatUnit: text('repeat_unit').$type<RepeatUnit>(),
+    repeatFrom: text('repeat_from'),
+    /** Its icon, one emoji (BR-INC-02), or null for the default 💰 (`itemIcon`). */
+    icon: text('icon'),
+  },
+  (table) => [
+    index('fixed_expenses_period_id').on(table.periodId),
+    pendingIndex('fixed_expenses', table),
+  ],
+);
 
 /** The saving target of a period (BR-TGT-01): at most one per period, whose ID derives from the period's. */
-export const savingTargets = sqliteTable('saving_targets', {
-  ...syncColumns(),
-  periodId: text('period_id').notNull(),
-  amount: integer('amount').notNull(),
-});
+export const savingTargets = sqliteTable(
+  'saving_targets',
+  {
+    ...syncColumns(),
+    periodId: text('period_id').notNull(),
+    amount: integer('amount').notNull(),
+  },
+  (table) => [
+    index('saving_targets_period_id').on(table.periodId),
+    pendingIndex('saving_targets', table),
+  ],
+);
 
 /**
  * The user's expenses (BR-EXP-01 to BR-EXP-05). An expense has no period ID:
@@ -148,7 +197,11 @@ export const expenses = sqliteTable(
     latitude: real('latitude'),
     longitude: real('longitude'),
   },
-  (table) => [index('expenses_date').on(table.date)],
+  (table) => [
+    index('expenses_date').on(table.date),
+    index('expenses_category_id').on(table.categoryId),
+    pendingIndex('expenses', table),
+  ],
 );
 
 /**
@@ -169,7 +222,7 @@ export const extraIncomes = sqliteTable(
     /** An optional description, e.g. "Aki paid back dinner"; null when empty. */
     description: text('description'),
   },
-  (table) => [index('extra_incomes_date').on(table.date)],
+  (table) => [index('extra_incomes_date').on(table.date), pendingIndex('extra_incomes', table)],
 );
 
 /**
