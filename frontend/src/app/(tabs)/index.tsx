@@ -27,6 +27,7 @@ import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
 import {
   type ListedExpense,
+  readAccount,
   type ListedIncome,
   readNeighbourPeriods,
   readPeriodExpenses,
@@ -34,11 +35,9 @@ import {
   readPeriodItems,
   readPeriodOn,
   readPeriodRecords,
-  readSettings,
 } from '@/db/records';
 import { useToday } from '@/db/use-today';
 import {
-  type BigPurchaseSpread,
   periodResult,
   periodSummary,
   progressChart,
@@ -47,7 +46,7 @@ import {
 } from '@/domain/calculations';
 import type { IsoDate } from '@/domain/date';
 import { formatDayHeading, groupByDay, todayUse } from '@/domain/expense';
-import { type CurrencyCode, formatMoney, type Minor } from '@/domain/money';
+import { formatMoney, type Minor } from '@/domain/money';
 import { formatPeriodName, inPeriod } from '@/domain/period';
 import { periodAmount } from '@/domain/repeat';
 import {
@@ -132,11 +131,11 @@ export default function HomeScreen() {
     const period = readPeriodOn(db, day);
     const records = readPeriodRecords(db, day);
     const current = period !== null && inPeriod(period, today);
-    const settings = readSettings(db);
+    const account = readAccount(db);
     const expenses = readPeriodExpenses(db, day);
     const items = period ? readPeriodItems(db, period.id) : null;
     return {
-      currency: (settings?.currency ?? 'USD') as CurrencyCode,
+      currency: account.currency,
       period,
       current,
       neighbours: period ? readNeighbourPeriods(db, period) : { previous: null, next: null },
@@ -159,11 +158,7 @@ export default function HomeScreen() {
       // A past period's chart as it stood at its end (BR-HIS-01).
       chart:
         records &&
-        progressChart(
-          records,
-          current ? today : records.period.end,
-          (settings?.bigPurchaseSpread ?? 'daysLeft') as BigPurchaseSpread,
-        ),
+        progressChart(records, current ? today : records.period.end, account.bigPurchaseSpread),
     };
     // `version` changes with every write, so the records are read again then.
     // eslint-disable-next-line react-hooks/exhaustive-deps

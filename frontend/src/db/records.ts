@@ -6,7 +6,7 @@ import type { BigPurchaseSpread, PeriodRecords } from '@/domain/calculations';
 import type { CategoryRename } from '@/domain/category';
 import { addDays, type IsoDate } from '@/domain/date';
 import { expenseDate } from '@/domain/expense';
-import type { Minor } from '@/domain/money';
+import type { CurrencyCode, Minor } from '@/domain/money';
 import type { Period, StartDay } from '@/domain/period';
 import { parseRepeat, type PlannedAmount, type Repeat, repeatColumns } from '@/domain/repeat';
 import { nextPeriods, type PeriodRows } from '@/domain/rollover';
@@ -94,6 +94,30 @@ export const saveSetup = (db: Database, records: SetupRecords, now: number): voi
  */
 export const readSettings = (db: Database): Settings | null =>
   db.select().from(settings).where(isNull(settings.deletedAt)).get() ?? null;
+
+/** The account settings screens show amounts and charts with. */
+export interface Account {
+  /** The account currency (BR-SET-03); `USD` before setup has finished. */
+  currency: CurrencyCode;
+  /** How big purchases are spread on the charts (BR-SET-05); `daysLeft` before setup has finished. */
+  bigPurchaseSpread: BigPurchaseSpread;
+}
+
+/**
+ * Reads the account currency and how big purchases are spread.
+ * @returns Them, or their defaults before setup has finished.
+ */
+export const readAccount = (db: Database): Account => {
+  const row = db
+    .select({ currency: settings.currency, bigPurchaseSpread: settings.bigPurchaseSpread })
+    .from(settings)
+    .where(isNull(settings.deletedAt))
+    .get();
+  return {
+    currency: row?.currency ?? 'USD',
+    bigPurchaseSpread: row?.bigPurchaseSpread ?? 'daysLeft',
+  };
+};
 
 /**
  * Reads the records of the period containing a date, which the calculations

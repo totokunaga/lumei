@@ -3,6 +3,10 @@
 // marked pending to the API. One database file holds one account's data.
 import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
+import type { BigPurchaseSpread } from '@/domain/calculations';
+import type { CurrencyCode } from '@/domain/money';
+import type { RepeatUnit } from '@/domain/repeat';
+
 /**
  * Returns the sync columns every table has, so the sync engine can push,
  * pull, and resolve conflicts the same way for every record (BR-OFF-03 to
@@ -35,11 +39,11 @@ export const settings = sqliteTable('settings', {
   /** The region whose default categories the account started with (BR-SET-06), e.g. `jp`. */
   region: text('region').notNull(),
   /** The account currency (BR-SET-03), which can't change (BR-SET-04). */
-  currency: text('currency').notNull(),
+  currency: text('currency').$type<CurrencyCode>().notNull(),
   /** The day of the month periods start on, 1–31 (BR-PER-01). */
   periodStartDay: integer('period_start_day').notNull(),
   /** How big purchases are spread (BR-SET-05): `daysLeft` or `wholePeriod`. */
-  bigPurchaseSpread: text('big_purchase_spread').notNull(),
+  bigPurchaseSpread: text('big_purchase_spread').$type<BigPurchaseSpread>().notNull(),
   /** When setup finished (BR-ACC-06), in milliseconds since the epoch. */
   setupCompletedAt: integer('setup_completed_at').notNull(),
   /**
@@ -82,7 +86,7 @@ export const incomes = sqliteTable('incomes', {
   position: integer('position').notNull(),
   /** Its repeat (BR-INC-07), as a fixed expense's: all three null for once in each period. */
   repeatEvery: integer('repeat_every'),
-  repeatUnit: text('repeat_unit'),
+  repeatUnit: text('repeat_unit').$type<RepeatUnit>(),
   repeatFrom: text('repeat_from'),
   /** Its icon, one emoji (BR-INC-01), or null for the default 💰 (`itemIcon`). */
   icon: text('icon'),
@@ -103,7 +107,7 @@ export const fixedExpenses = sqliteTable('fixed_expenses', {
    * (1–99) `repeatUnit`s (`day`, `week`, or `month`). `parseRepeat` reads them.
    */
   repeatEvery: integer('repeat_every'),
-  repeatUnit: text('repeat_unit'),
+  repeatUnit: text('repeat_unit').$type<RepeatUnit>(),
   repeatFrom: text('repeat_from'),
   /** Its icon, one emoji (BR-INC-02), or null for the default 💰 (`itemIcon`). */
   icon: text('icon'),

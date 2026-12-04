@@ -5,7 +5,7 @@ import type { CurrencyCode } from '@/domain/money';
 
 import { useDataVersion } from './changes';
 import { database } from './client';
-import { type PeriodItems, readPeriodItems, readSettings } from './records';
+import { type PeriodItems, readAccount, readPeriodItems } from './records';
 
 /**
  * Reads a period's income, fixed expenses, and saving target, and the
@@ -20,7 +20,7 @@ export const usePeriodItems = (
     const db = database();
     return {
       items: readPeriodItems(db, periodId),
-      currency: (readSettings(db)?.currency ?? 'USD') as CurrencyCode,
+      currency: readAccount(db).currency,
     };
     // `version` changes with every write, so the items are read again then.
     // eslint-disable-next-line react-hooks/exhaustive-deps

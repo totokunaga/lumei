@@ -41,7 +41,7 @@ export const REPEAT_EVERY_MAX = 99;
  */
 export interface RepeatColumns {
   repeatEvery: number | null;
-  repeatUnit: string | null;
+  repeatUnit: RepeatUnit | null;
   repeatFrom: string | null;
 }
 
@@ -71,16 +71,18 @@ export const parseRepeat = (
   every: number | null,
   unit: string | null,
   from: string | null,
-): Repeat | null =>
-  every !== null &&
-  Number.isInteger(every) &&
-  every >= 1 &&
-  every <= REPEAT_EVERY_MAX &&
-  REPEAT_UNITS.includes(unit as RepeatUnit) &&
-  from !== null &&
-  isDate(from)
-    ? { every, unit: unit as RepeatUnit, from }
+): Repeat | null => {
+  const known = REPEAT_UNITS.find((candidate) => candidate === unit);
+  return every !== null &&
+    Number.isInteger(every) &&
+    every >= 1 &&
+    every <= REPEAT_EVERY_MAX &&
+    known !== undefined &&
+    from !== null &&
+    isDate(from)
+    ? { every, unit: known, from }
     : null;
+};
 
 /**
  * Turns a repeat into the three database columns that store it, the inverse

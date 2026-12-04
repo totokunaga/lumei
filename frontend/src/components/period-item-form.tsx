@@ -13,7 +13,7 @@ import {
   addFixedExpense,
   addIncome,
   type PeriodItemFields,
-  readSettings,
+  readAccount,
   type StoredPeriodItem,
   updateFixedExpense,
   updateIncome,
@@ -144,7 +144,7 @@ export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
   // Read once, as the sheet opens.
   const { currency, firstCharge } = useMemo(
     () => ({
-      currency: (readSettings(database())?.currency ?? 'USD') as CurrencyCode,
+      currency: readAccount(database()).currency,
       firstCharge: defaultFirstCharge(period, localToday()),
     }),
     [period],

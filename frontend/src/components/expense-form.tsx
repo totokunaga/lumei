@@ -12,11 +12,11 @@ import { database } from '@/db/client';
 import { newId } from '@/db/ids';
 import {
   addExpense,
+  readAccount,
   readCategories,
   readCategory,
   readFirstPeriodStart,
   readPeriodRecords,
-  readSettings,
   type StoredExpense,
   updateExpense,
 } from '@/db/records';
@@ -91,7 +91,7 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
         ? readCategory(db, expense.categoryId)
         : null;
     return {
-      currency: (readSettings(db)?.currency ?? 'USD') as CurrencyCode,
+      currency: readAccount(db).currency,
       categories: kept ? [kept, ...active] : active,
       earliest: readFirstPeriodStart(db) ?? localToday(),
     };

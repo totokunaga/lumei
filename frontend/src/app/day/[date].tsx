@@ -13,12 +13,12 @@ import { riseIn } from '@/components/motion';
 import { PressableScale } from '@/components/pressable-scale';
 import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
-import { readPeriodExpenses, readPeriodRecords, readSettings } from '@/db/records';
+import { readAccount, readPeriodExpenses, readPeriodRecords } from '@/db/records';
 import { useToday } from '@/db/use-today';
-import { type BigPurchaseSpread, progressChart } from '@/domain/calculations';
+import { progressChart } from '@/domain/calculations';
 import type { IsoDate } from '@/domain/date';
 import { carriesBigPurchaseShare, formatDayHeading } from '@/domain/expense';
-import { type CurrencyCode, formatMoney, type Minor } from '@/domain/money';
+import { formatMoney, type Minor } from '@/domain/money';
 import { inPeriod } from '@/domain/period';
 
 /**
@@ -40,7 +40,7 @@ export default function DayScreen() {
 
   const data = useMemo(() => {
     const db = database();
-    const settings = readSettings(db);
+    const account = readAccount(db);
     const records = readPeriodRecords(db, date);
     // The chart as the home screen draws it: up to today, or a past period's last day.
     const chart =
@@ -48,10 +48,10 @@ export default function DayScreen() {
       progressChart(
         records,
         inPeriod(records.period, today) ? today : records.period.end,
-        (settings?.bigPurchaseSpread ?? 'daysLeft') as BigPurchaseSpread,
+        account.bigPurchaseSpread,
       );
     return {
-      currency: (settings?.currency ?? 'USD') as CurrencyCode,
+      currency: account.currency,
       day: chart?.days.find((day) => day.date === date) ?? null,
       expenses: readPeriodExpenses(db, date).filter((expense) => expense.date === date),
     };

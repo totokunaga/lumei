@@ -15,11 +15,11 @@ import { database } from '@/db/client';
 import {
   countFailedChanges,
   countPendingChanges,
+  readAccount,
   readManagedCategories,
   readSettings,
   setBigPurchaseSpread,
 } from '@/db/records';
-import type { BigPurchaseSpread } from '@/domain/calculations';
 import { renameDefaultCategories } from '@/lib/default-category-names';
 import { TAB_BAR_CLEARANCE } from '@/lib/layout';
 import { useSyncStatus } from '@/sync/scheduler';
@@ -72,6 +72,7 @@ export default function SettingsScreen() {
     const db = database();
     return {
       settings: readSettings(db),
+      account: readAccount(db),
       categories: readManagedCategories(db).active.length,
       pending: countPendingChanges(db),
       failed: countFailedChanges(db),
@@ -105,7 +106,7 @@ export default function SettingsScreen() {
         ? t('account.syncing')
         : t('account.unsynced', { count: data.pending });
 
-  const spread = (data.settings?.bigPurchaseSpread ?? 'daysLeft') as BigPurchaseSpread;
+  const spread = data.account.bigPurchaseSpread;
 
   return (
     <ScrollView

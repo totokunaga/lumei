@@ -12,10 +12,10 @@ import { PressableScale } from '@/components/pressable-scale';
 import { type EditableItem, type SummaryRow, SummaryRows } from '@/components/summary-rows';
 import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
-import { readPeriodItems, readPeriodRecords, readSettings } from '@/db/records';
+import { readAccount, readPeriodItems, readPeriodRecords } from '@/db/records';
 import { useToday } from '@/db/use-today';
 import { periodSummary } from '@/domain/calculations';
-import { type CurrencyCode, formatMoney, type Minor } from '@/domain/money';
+import { formatMoney, type Minor } from '@/domain/money';
 import { formatPeriodName, formatPeriodRange, inPeriod } from '@/domain/period';
 
 /**
@@ -44,7 +44,7 @@ export default function PeriodSummaryScreen() {
     const records = period && readPeriodRecords(db, period.start);
     const current = !!period && inPeriod(period, today);
     return {
-      currency: (readSettings(db)?.currency ?? 'USD') as CurrencyCode,
+      currency: readAccount(db).currency,
       period,
       current,
       // A past period's totals as they stood at its end (BR-HIS-01).

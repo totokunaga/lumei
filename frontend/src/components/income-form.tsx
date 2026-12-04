@@ -11,8 +11,8 @@ import { database } from '@/db/client';
 import { newId } from '@/db/ids';
 import {
   addExtraIncome,
+  readAccount,
   readFirstPeriodStart,
-  readSettings,
   type StoredExtraIncome,
   updateExtraIncome,
 } from '@/db/records';
@@ -68,7 +68,7 @@ export function IncomeForm({ income }: IncomeFormProps) {
   const { currency, earliest } = useMemo(() => {
     const db = database();
     return {
-      currency: (readSettings(db)?.currency ?? 'USD') as CurrencyCode,
+      currency: readAccount(db).currency,
       earliest: readFirstPeriodStart(db) ?? localToday(),
     };
   }, []);
