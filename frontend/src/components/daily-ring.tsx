@@ -112,6 +112,11 @@ interface DailyProps {
 interface DailyRingProps extends DailyProps {
   /** `regular` when omitted. */
   size?: RingSize;
+  /**
+   * Whether the ring is in view, e.g. its card is the pager's page and isn't
+   * scrolled away: only then does its dot pulse. True when omitted.
+   */
+  active?: boolean;
 }
 
 /**
@@ -159,12 +164,20 @@ const shareOf = (spent: Minor, allowance: Minor, locale: string) => {
  * one while the period is overspent, the ring is full and red (BR-DSH-02).
  * On first show the arc fills from empty; later changes move it to the new
  * share. With Reduce Motion it is in place at once, without the pulse,
- * which also pauses while the screen isn't in front. It reads as one element
+ * which also pauses while the screen isn't in front or the ring isn't
+ * `active`. It reads as one element
  * to screen readers, e.g. "Spent today: ¥2,000, Daily allowance: ¥6,000, 33%"
  * (BR-NFR-07). `size="small"` draws it smaller and thinner, for the
  * floating bar (BR-DSH-08).
  */
-export function DailyRing({ spent, allowance, money, labels, size = 'regular' }: DailyRingProps) {
+export function DailyRing({
+  spent,
+  allowance,
+  money,
+  labels,
+  size = 'regular',
+  active = true,
+}: DailyRingProps) {
   const { size: side, radius, stroke, dot, rim, reach, ping, text } = GEOMETRY[size];
   const center = side / 2;
   const { t, i18n } = useTranslation();
@@ -184,7 +197,7 @@ export function DailyRing({ spent, allowance, money, labels, size = 'regular' }:
     shown.current = true;
   }, [share.fill, filled]);
 
-  const pulsing = focused && !reduceMotion;
+  const pulsing = active && focused && !reduceMotion;
   const pulse = useSharedValue(0);
   useEffect(() => {
     if (pulsing) {

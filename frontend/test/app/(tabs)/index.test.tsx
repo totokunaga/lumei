@@ -4,6 +4,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import HomeScreen from '@/app/(tabs)/index';
+import * as motion from '@/components/motion';
 import { notifyChange } from '@/db/changes';
 import { database, openUserDatabase } from '@/db/client';
 import { newId } from '@/db/ids';
@@ -219,6 +220,39 @@ describe('HomeScreen', () => {
     await scrollTo(0);
     expect(screen.queryByText('This period')).toBeNull();
     expect(screen.getAllByLabelText(remaining)).toHaveLength(1);
+  });
+
+  it('pulses only the ring in view, on the cards or the floating bar (BR-DSH-07, BR-DSH-08)', async () => {
+    jest.spyOn(motion, 'useReduceMotion').mockReturnValue(false);
+    await finishedSetup();
+    await openUserDatabase(testUser.id);
+    await renderHome();
+    /** Counts the rings' pulses: outlines whose radius moves (the chart, not laid out here, has none). */
+    const pulses = () =>
+      screen
+        .queryAllByTestId('skia-circle')
+        .filter((circle) => circle.props.style === 'stroke' && typeof circle.props.r === 'object')
+        .length;
+
+    // Today's ring only, of the three cards' rings.
+    expect(pulses()).toBe(1);
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Show This week' }));
+    expect(pulses()).toBe(1);
+
+    // Once the cards scroll away, the floating bar's ring pulses instead of the card's.
+    await fireEvent(screen.getByTestId('status-cards'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 60, width: 342, height: 300 } },
+    });
+    await fireEvent.scroll(screen.getByTestId('home-list'), {
+      nativeEvent: {
+        contentOffset: { x: 0, y: 400 },
+        contentSize: { width: 390, height: 3000 },
+        layoutMeasurement: { width: 390, height: 844 },
+      },
+    });
+    expect(screen.getByText('This week')).toBeOnTheScreen();
+    expect(pulses()).toBe(1);
   });
 
   it('updates as soon as an expense is saved (BR-DSH-04, BR-NFR-04)', async () => {

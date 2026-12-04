@@ -2,7 +2,7 @@
 // changes today's status.
 import type { TFunction } from 'i18next';
 
-import type { TodayStatus } from './calculations';
+import type { PeriodSummary, TodayStatus, WeekStatus } from './calculations';
 import { addDays, type IsoDate, localToday } from './date';
 import { Fraction } from './fraction';
 import type { Minor } from './money';
@@ -190,6 +190,26 @@ export const limitUse = (spent: number, limit: number): LimitUse => {
  */
 export const todayUse = (status: TodayStatus): AllowanceUse =>
   isOverToday(status) ? 'critical' : allowanceUse(status.spentToday, status.allowance);
+
+/**
+ * Works out the band that colors this week's card (BR-DSH-07): `allowanceUse`
+ * of the week's spending against the weekly allowance, and `critical` over
+ * it or while the period is overspent.
+ * @returns The band.
+ */
+export const weekUse = (status: WeekStatus): AllowanceUse =>
+  status.periodOverspend > 0 || (status.remaining ?? 0) < 0
+    ? 'critical'
+    : allowanceUse(status.spent, status.allowance);
+
+/**
+ * Works out the band that colors the period's card (BR-DSH-07):
+ * `allowanceUse` of the spending to date against the spending budget, and
+ * `critical` once the budget left is below 0 (BR-DSH-02).
+ * @returns The band.
+ */
+export const periodUse = (summary: PeriodSummary): AllowanceUse =>
+  summary.budgetLeft < 0 ? 'critical' : allowanceUse(summary.spentToDate, summary.budget);
 
 /**
  * Checks whether a chart day's spending carries a share of big purchases

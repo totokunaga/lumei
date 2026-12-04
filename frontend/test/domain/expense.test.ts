@@ -12,6 +12,8 @@ import {
   isOverToday,
   limitUse,
   todayUse,
+  weekUse,
+  periodUse,
 } from '@/domain/expense';
 import i18n from '@/i18n';
 
@@ -225,6 +227,47 @@ describe('todayUse (BR-DSH-01)', () => {
     },
   ])('is $name', ({ status: today, use }) => {
     expect(todayUse(today)).toBe(use);
+  });
+});
+
+describe('weekUse (BR-DSH-07)', () => {
+  const status = (spent: number, allowance: number, periodOverspend = 0) => ({
+    start: '2026-11-09',
+    end: '2026-11-15',
+    days: 7,
+    daysLeft: 1,
+    allowance,
+    spent,
+    remaining: periodOverspend > 0 ? null : allowance - spent,
+    periodOverspend,
+  });
+
+  it.each([
+    { name: 'the weekly allowance’s band', status: status(7_000, 10_000), use: 'high' },
+    { name: 'critical over the weekly allowance', status: status(11_000, 10_000), use: 'critical' },
+    { name: 'critical while the period is overspent', status: status(0, 0, 2_000), use: 'critical' },
+  ])('is $name', ({ status: week, use }) => {
+    expect(weekUse(week)).toBe(use);
+  });
+});
+
+describe('periodUse (BR-DSH-07)', () => {
+  const summary = (spentToDate: number, budget: number) => ({
+    income: 300_000,
+    fixedExpenses: 100_000,
+    savingTarget: 50_000,
+    budget,
+    spentToDate,
+    budgetLeft: budget - spentToDate,
+    daysLeft: 16,
+  });
+
+  it.each([
+    { name: 'the budget’s band', summary: summary(30_000, 150_000), use: 'low' },
+    { name: 'amber from 65% of the budget', summary: summary(100_000, 150_000), use: 'high' },
+    { name: 'critical once overspent (BR-DSH-02)', summary: summary(155_000, 150_000), use: 'critical' },
+  ])('is $name', ({ summary: period, use }) => {
+    expect(periodUse(period)).toBe(use);
   });
 });
 

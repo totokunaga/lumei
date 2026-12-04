@@ -21,6 +21,7 @@ import { ProgressChart } from '@/components/progress-chart';
 import { QUICK_ADD_SIZE, QuickAddButton } from '@/components/quick-add-button';
 import { ResultCard } from '@/components/result-card';
 
+import { CompactStatusBar } from '@/components/status-card';
 import { PeriodCard, TodayCard, WeekCard } from '@/components/status-cards';
 import type { EditableItem } from '@/components/summary-rows';
 import { useDataVersion } from '@/db/changes';
@@ -41,7 +42,7 @@ import {
   weekStatus,
 } from '@/domain/calculations';
 import type { IsoDate } from '@/domain/date';
-import { formatDayHeading, groupByDay, todayUse } from '@/domain/expense';
+import { formatDayHeading, groupByDay, periodUse, todayUse, weekUse } from '@/domain/expense';
 import type { Minor } from '@/domain/money';
 import { formatPeriodName, inPeriod } from '@/domain/period';
 import { periodAmount } from '@/domain/repeat';
@@ -297,24 +298,24 @@ export default function HomeScreen() {
     listRef.current?.scrollToOffset({ offset: 0, animated: !reduceMotion });
 
   /**
-   * Renders one of the status cards, or, `compact`, the floating bar showing
-   * it (BR-DSH-07, BR-DSH-08).
+   * Renders one of the status cards, or, `compact`, its page of the floating
+   * bar (BR-DSH-07, BR-DSH-08). Only the card in view is `active`: the
+   * pager's page, on the bar while it floats and on the cards otherwise.
    */
   const statusCard = (key: (typeof STATUS_CARDS)[number], compact = false) => {
     if (!data.status || !data.week || !data.records || !data.summary) {
       return null;
     }
-    // Tapping the bar scrolls back up to the cards.
-    const bar = compact ? { onPress: scrollToCards } : undefined;
+    const shown = { compact, active: STATUS_CARDS[card] === key && floating === compact };
     switch (key) {
       case 'today':
-        return <TodayCard status={held ?? data.status} money={money} compact={bar} />;
+        return <TodayCard status={held ?? data.status} money={money} {...shown} />;
       case 'week':
         return (
-          <WeekCard status={data.week} period={data.records.period} money={money} compact={bar} />
+          <WeekCard status={data.week} period={data.records.period} money={money} {...shown} />
         );
       case 'period':
-        return <PeriodCard summary={data.summary} money={money} compact={bar} />;
+        return <PeriodCard summary={data.summary} money={money} {...shown} />;
     }
   };
 
@@ -626,7 +627,7 @@ export default function HomeScreen() {
       </ListSwitchProvider>
 
       {/* The card in view, as a thin bar that floats at the top once the cards have scrolled away (BR-DSH-08). */}
-      {floating && data.status && (
+      {floating && data.status && data.week && data.summary && (
         <Animated.View
           entering={floatIn}
           exiting={floatOut}
@@ -634,18 +635,24 @@ export default function HomeScreen() {
           // Clipped to the pill, so the other cards show only while it is swiped.
           className="absolute left-6 right-6 overflow-hidden rounded-full"
         >
-          {/* Swiped like the cards, and kept on the same one; the cards' dots stand in for its own. */}
-          <CardPager
-            height="tallest"
-            dots={false}
-            page={card}
-            onChange={setCard}
-            pages={STATUS_CARDS.map((key) => ({
-              key,
-              label: key,
-              card: statusCard(key, true),
-            }))}
-          />
+          {/* One glass pill, tinted as the card in view; tapping it scrolls back up to the cards. */}
+          <CompactStatusBar
+            use={[todayUse(held ?? data.status), weekUse(data.week), periodUse(data.summary)][card]}
+            onPress={scrollToCards}
+          >
+            {/* Swiped like the cards, and kept on the same one; the cards' dots stand in for its own. */}
+            <CardPager
+              height="tallest"
+              dots={false}
+              page={card}
+              onChange={setCard}
+              pages={STATUS_CARDS.map((key) => ({
+                key,
+                label: key,
+                card: statusCard(key, true),
+              }))}
+            />
+          </CompactStatusBar>
         </Animated.View>
       )}
 
