@@ -21,7 +21,13 @@ import { addDays, type IsoDate } from '@/domain/date';
 import { expenseDate } from '@/domain/expense';
 import type { CurrencyCode, Minor } from '@/domain/money';
 import type { Period, StartDay } from '@/domain/period';
-import { parseRepeat, type PlannedAmount, type Repeat, repeatColumns } from '@/domain/repeat';
+import {
+  parseRepeat,
+  type PlannedAmount,
+  type Repeat,
+  type RepeatColumns,
+  repeatColumns,
+} from '@/domain/repeat';
 import { nextPeriods, type PeriodRows } from '@/domain/rollover';
 import type { SetupRecords } from '@/domain/setup';
 import { type GapChoice, startDayChange } from '@/domain/start-day';
@@ -214,11 +220,7 @@ export const readAccount = (db: Database): Account => {
  * @returns The period's records, with no expenses yet, or null if no period contains the date.
  */
 export const readPeriodRecords = (db: Database, date: string): PeriodRecords | null => {
-  const period = db
-    .select()
-    .from(periods)
-    .where(and(lte(periods.startDate, date), gte(periods.endDate, date), isNull(periods.deletedAt)))
-    .get();
+  const period = readPeriodOn(db, date);
   if (!period) {
     return null;
   }
@@ -232,12 +234,9 @@ export const readPeriodRecords = (db: Database, date: string): PeriodRecords | n
         repeatFrom: table.repeatFrom,
       })
       .from(table)
-      .where(and(eq(table.periodId, period.id), isNull(table.deletedAt)))
+      .where(itemsOf(table, period.id))
       .all()
-      .map((row) => ({
-        amount: row.amount,
-        repeat: parseRepeat(row.repeatEvery, row.repeatUnit, row.repeatFrom),
-      }));
+      .map(withRepeat);
   const target = db
     .select({ amount: savingTargets.amount })
     .from(savingTargets)
@@ -245,7 +244,7 @@ export const readPeriodRecords = (db: Database, date: string): PeriodRecords | n
     .get();
 
   return {
-    period: { start: period.startDate, end: period.endDate },
+    period: { start: period.start, end: period.end },
     income: planned(incomes),
     fixedExpenses: planned(fixedExpenses),
     savingTarget: target?.amount ?? 0,
@@ -256,24 +255,12 @@ export const readPeriodRecords = (db: Database, date: string): PeriodRecords | n
         isBigPurchase: expenses.isBigPurchase,
       })
       .from(expenses)
-      .where(
-        and(
-          gte(expenses.date, period.startDate),
-          lte(expenses.date, period.endDate),
-          isNull(expenses.deletedAt),
-        ),
-      )
+      .where(datedIn(expenses, period))
       .all(),
     extraIncome: db
       .select({ amount: extraIncomes.amount, date: extraIncomes.date })
       .from(extraIncomes)
-      .where(
-        and(
-          gte(extraIncomes.date, period.startDate),
-          lte(extraIncomes.date, period.endDate),
-          isNull(extraIncomes.deletedAt),
-        ),
-      )
+      .where(datedIn(extraIncomes, period))
       .all(),
   };
 };
@@ -301,6 +288,24 @@ export interface ListedExpense {
 export type SyncState = 'synced' | 'pending' | 'failed';
 
 /**
+ * Works out whether a row's latest change reached the API (BR-OFF-04).
+ * @returns `failed` when the API rejected it, `pending` until the next sync,
+ *   and `synced` otherwise.
+ */
+const syncStateOf = (row: { pending: boolean; syncError: string | null }): SyncState =>
+  row.syncError !== null ? 'failed' : row.pending ? 'pending' : 'synced';
+
+/** A table of records that a date puts in a period, as expenses are (BR-EXP-07, BR-INC-06). */
+type DatedTable = typeof expenses | typeof extraIncomes;
+
+/**
+ * Matches the records of a table dated in a range, both ends included,
+ * deleted ones left out.
+ */
+const datedIn = (table: DatedTable, range: Period) =>
+  and(gte(table.date, range.start), lte(table.date, range.end), isNull(table.deletedAt));
+
+/**
  * Reads the expenses of the period containing a date, newest first by when
  * each happened, for the home screen's list (BR-DSH-06). Expenses whose
  * category was archived still show it (BR-CAT-03). Deleted expenses are left
@@ -308,11 +313,7 @@ export type SyncState = 'synced' | 'pending' | 'failed';
  * @returns The expenses, the latest first; empty if no period contains the date.
  */
 export const readPeriodExpenses = (db: Database, date: IsoDate): ListedExpense[] => {
-  const period = db
-    .select({ startDate: periods.startDate, endDate: periods.endDate })
-    .from(periods)
-    .where(and(lte(periods.startDate, date), gte(periods.endDate, date), isNull(periods.deletedAt)))
-    .get();
+  const period = readPeriodOn(db, date);
   if (!period) {
     return [];
   }
@@ -332,19 +333,13 @@ export const readPeriodExpenses = (db: Database, date: IsoDate): ListedExpense[]
       })
       .from(expenses)
       .innerJoin(categories, eq(categories.id, expenses.categoryId))
-      .where(
-        and(
-          gte(expenses.date, period.startDate),
-          lte(expenses.date, period.endDate),
-          isNull(expenses.deletedAt),
-        ),
-      )
+      .where(datedIn(expenses, period))
       // IDs are UUIDv7s, so two expenses at the same moment list the later-recorded first.
       .orderBy(desc(expenses.spentAt), desc(expenses.id))
       .all()
       .map(({ pending, syncError, ...expense }) => ({
         ...expense,
-        sync: syncError !== null ? 'failed' : pending ? 'pending' : 'synced',
+        sync: syncStateOf({ pending, syncError }),
       }))
   );
 };
@@ -421,42 +416,13 @@ const readLatestPeriod = (db: Database): PeriodRows | null => {
   if (!period) {
     return null;
   }
-  const items = <T extends typeof incomes | typeof fixedExpenses>(table: T) =>
-    and(eq(table.periodId, period.id), isNull(table.deletedAt));
+  /** Reads the period's items in a table, as stored. */
+  const items = (table: PeriodItemTable) =>
+    db.select(itemRow(table)).from(table).where(itemsOf(table, period.id)).all();
   return {
     period,
-    incomes: db
-      .select({
-        id: incomes.id,
-        periodId: incomes.periodId,
-        name: incomes.name,
-        amount: incomes.amount,
-        note: incomes.note,
-        position: incomes.position,
-        repeatEvery: incomes.repeatEvery,
-        repeatUnit: incomes.repeatUnit,
-        repeatFrom: incomes.repeatFrom,
-        icon: incomes.icon,
-      })
-      .from(incomes)
-      .where(items(incomes))
-      .all(),
-    fixedExpenses: db
-      .select({
-        id: fixedExpenses.id,
-        periodId: fixedExpenses.periodId,
-        name: fixedExpenses.name,
-        amount: fixedExpenses.amount,
-        note: fixedExpenses.note,
-        position: fixedExpenses.position,
-        repeatEvery: fixedExpenses.repeatEvery,
-        repeatUnit: fixedExpenses.repeatUnit,
-        repeatFrom: fixedExpenses.repeatFrom,
-        icon: fixedExpenses.icon,
-      })
-      .from(fixedExpenses)
-      .where(items(fixedExpenses))
-      .all(),
+    incomes: items(incomes),
+    fixedExpenses: items(fixedExpenses),
     savingTarget:
       db
         .select({
@@ -640,48 +606,10 @@ export const readPeriodItems = (db: Database, periodId: string): PeriodItems | n
   if (!period) {
     return null;
   }
-  const of = <T extends typeof incomes | typeof fixedExpenses>(table: T) =>
-    and(eq(table.periodId, periodId), isNull(table.deletedAt));
   return {
     period,
-    incomes: db
-      .select({
-        id: incomes.id,
-        name: incomes.name,
-        amount: incomes.amount,
-        note: incomes.note,
-        icon: incomes.icon,
-        repeatEvery: incomes.repeatEvery,
-        repeatUnit: incomes.repeatUnit,
-        repeatFrom: incomes.repeatFrom,
-      })
-      .from(incomes)
-      .where(of(incomes))
-      .orderBy(asc(incomes.position))
-      .all()
-      .map(({ repeatEvery, repeatUnit, repeatFrom, ...item }) => ({
-        ...item,
-        repeat: parseRepeat(repeatEvery, repeatUnit, repeatFrom),
-      })),
-    fixedExpenses: db
-      .select({
-        id: fixedExpenses.id,
-        name: fixedExpenses.name,
-        amount: fixedExpenses.amount,
-        note: fixedExpenses.note,
-        icon: fixedExpenses.icon,
-        repeatEvery: fixedExpenses.repeatEvery,
-        repeatUnit: fixedExpenses.repeatUnit,
-        repeatFrom: fixedExpenses.repeatFrom,
-      })
-      .from(fixedExpenses)
-      .where(of(fixedExpenses))
-      .orderBy(asc(fixedExpenses.position))
-      .all()
-      .map(({ repeatEvery, repeatUnit, repeatFrom, ...item }) => ({
-        ...item,
-        repeat: parseRepeat(repeatEvery, repeatUnit, repeatFrom),
-      })),
+    incomes: plannedIncome.list(db, periodId),
+    fixedExpenses: fixedExpenseItems.list(db, periodId),
     savingTarget:
       db
         .select({ amount: savingTargets.amount })
@@ -694,46 +622,42 @@ export const readPeriodItems = (db: Database, periodId: string): PeriodItems | n
 /** A table of a period's items, each in its place in the period's list (BR-INC-05). */
 type PeriodItemTable = typeof incomes | typeof fixedExpenses;
 
-/**
- * Works out where an item added to a period's list goes: after the last one.
- * @returns e.g. 2 for a period with two items, 0 for one without any.
- */
-const nextPosition = (db: Database, table: PeriodItemTable, periodId: string): number =>
-  (db
-    .select({ highest: sql<number | null>`max(${table.position})` })
-    .from(table)
-    .where(and(eq(table.periodId, periodId), isNull(table.deletedAt)))
-    .get()?.highest ?? -1) + 1;
+/** Matches a period's items in a table, deleted ones left out. */
+const itemsOf = (table: PeriodItemTable, periodId: string) =>
+  and(eq(table.periodId, periodId), isNull(table.deletedAt));
+
+/** Selects what an item's sheet and list show: its ID, its fields, and its repeat's columns. */
+const itemFields = (table: PeriodItemTable) => ({
+  id: table.id,
+  name: table.name,
+  amount: table.amount,
+  note: table.note,
+  icon: table.icon,
+  repeatEvery: table.repeatEvery,
+  repeatUnit: table.repeatUnit,
+  repeatFrom: table.repeatFrom,
+});
+
+/** Selects an item's columns but the sync columns: its fields, its period, and its place. */
+const itemRow = (table: PeriodItemTable) => ({
+  ...itemFields(table),
+  periodId: table.periodId,
+  position: table.position,
+});
 
 /**
- * Saves the user's order of a period's items (BR-INC-05). Only the items
- * whose position changes are written, so only they sync.
- * @param ids Every item of the period, in the new order.
- * @param now When the user reordered them, in milliseconds since the epoch.
- * @throws If a write fails; nothing is saved then.
+ * Reads an item's repeat from its three columns (BR-INC-07).
+ * @returns The item with `repeat` in their place, null for once in each period.
  */
-const reorderPeriodItems = (
-  db: Database,
-  table: PeriodItemTable,
-  periodId: string,
-  ids: readonly string[],
-  now: number,
-): void =>
-  write(db, now, (w) => {
-    const current = new Map(
-      w.db
-        .select({ id: table.id, position: table.position })
-        .from(table)
-        .where(and(eq(table.periodId, periodId), isNull(table.deletedAt)))
-        .all()
-        .map((row) => [row.id, row.position]),
-    );
-    ids.forEach((id, position) => {
-      if (current.has(id) && current.get(id) !== position) {
-        w.updateRecord(table, { position }, eq(table.id, id));
-      }
-    });
-  });
+const withRepeat = <T extends RepeatColumns>({
+  repeatEvery,
+  repeatUnit,
+  repeatFrom,
+  ...item
+}: T) => ({
+  ...item,
+  repeat: parseRepeat(repeatEvery, repeatUnit, repeatFrom),
+});
 
 /**
  * Turns a period item's fields into the columns that store them.
@@ -748,243 +672,166 @@ const itemColumns = (item: PeriodItemFields) => ({
 });
 
 /**
- * Reads a planned income item to edit, with its note, icon, and repeat
- * (BR-INC-01, BR-INC-07).
- * @returns It, or null if there is none with the ID, or it was deleted.
+ * Reads and writes one kind of a period's items: planned income (`incomes`,
+ * BR-INC-01) or fixed expenses (`fixedExpenses`, BR-INC-02). An item belongs
+ * to one period: editing it changes only that period, and the next period
+ * copies the items when it is created (BR-INC-03).
+ * @returns The kind's reads and writes.
  */
-export const readIncome = (db: Database, id: string): StoredPeriodItem | null => {
-  const row = db
-    .select()
-    .from(incomes)
-    .where(and(eq(incomes.id, id), isNull(incomes.deletedAt)))
-    .get();
-  return row
-    ? {
-        id: row.id,
-        periodId: row.periodId,
-        position: row.position,
-        name: row.name,
-        amount: row.amount,
-        note: row.note,
-        repeat: parseRepeat(row.repeatEvery, row.repeatUnit, row.repeatFrom),
-        icon: row.icon,
-      }
-    : null;
+const periodItemStore = (table: PeriodItemTable) => {
+  /** Matches the item with an ID, unless it was deleted. */
+  const live = (id: string) => and(eq(table.id, id), isNull(table.deletedAt));
+
+  /**
+   * Works out where an item added to a period's list goes: after the last one.
+   * @returns e.g. 2 for a period with two items, 0 for one without any.
+   */
+  const nextPosition = (db: Database, periodId: string): number =>
+    (db
+      .select({ highest: sql<number | null>`max(${table.position})` })
+      .from(table)
+      .where(itemsOf(table, periodId))
+      .get()?.highest ?? -1) + 1;
+
+  /**
+   * Reads an item to edit, with its note, icon, and repeat (BR-INC-07).
+   * @returns It, or null if there is none with the ID, or it was deleted.
+   */
+  const read = (db: Database, id: string): StoredPeriodItem | null => {
+    const row = db.select(itemRow(table)).from(table).where(live(id)).get();
+    return row ? withRepeat(row) : null;
+  };
+
+  return {
+    read,
+
+    /**
+     * Lists a period's items in the user's order (BR-INC-05).
+     * @returns Each with its note, icon, and repeat (BR-INC-07).
+     */
+    list: (db: Database, periodId: string): (PeriodItemFields & { id: string })[] =>
+      db
+        .select(itemFields(table))
+        .from(table)
+        .where(itemsOf(table, periodId))
+        .orderBy(asc(table.position))
+        .all()
+        .map(withRepeat),
+
+    /**
+     * Saves a new item last in its period's list, marked pending for sync.
+     * Only that period has it.
+     * @param id The new record's ID, from `newId()`.
+     * @param now When the user saved it, in milliseconds since the epoch.
+     * @throws If the write fails; nothing is saved then.
+     */
+    add: (
+      db: Database,
+      periodId: string,
+      fields: PeriodItemFields,
+      id: string,
+      now: number,
+    ): void =>
+      write(db, now, (w) =>
+        w.insertRecord(table, {
+          id,
+          periodId,
+          position: nextPosition(w.db, periodId),
+          ...itemColumns(fields),
+        }),
+      ),
+
+    /**
+     * Saves the user's changes to an item: its icon, name, amount, note, and
+     * repeat (BR-INC-04, BR-INC-07).
+     * @param now When the user saved it, in milliseconds since the epoch.
+     * @throws If the write fails; nothing is saved then.
+     */
+    update: (db: Database, id: string, fields: PeriodItemFields, now: number): void =>
+      write(db, now, (w) => w.updateRecord(table, itemColumns(fields), live(id))),
+
+    /**
+     * Saves the user's order of a period's items (BR-INC-05). Only the items
+     * whose position changes are written, so only they sync.
+     * @param ids Every item of the period, in the new order.
+     * @param now When the user reordered them, in milliseconds since the epoch.
+     * @throws If a write fails; nothing is saved then.
+     */
+    reorder: (db: Database, periodId: string, ids: readonly string[], now: number): void =>
+      write(db, now, (w) => {
+        const current = new Map(
+          w.db
+            .select({ id: table.id, position: table.position })
+            .from(table)
+            .where(itemsOf(table, periodId))
+            .all()
+            .map((row) => [row.id, row.position]),
+        );
+        ids.forEach((id, position) => {
+          if (current.has(id) && current.get(id) !== position) {
+            w.updateRecord(table, { position }, eq(table.id, id));
+          }
+        });
+      }),
+
+    /**
+     * Deletes an item from its period, keeping a marker for sync (BR-OFF-05).
+     * @param now When the user deleted it, in milliseconds since the epoch.
+     * @returns It as it was, for `restore`, or null if there is none.
+     * @throws If the write fails; nothing is deleted then.
+     */
+    remove: (db: Database, id: string, now: number): StoredPeriodItem | null =>
+      write(db, now, (w) => {
+        const stored = read(w.db, id);
+        if (stored) {
+          w.softDelete(table, eq(table.id, id));
+        }
+        return stored;
+      }),
+
+    /**
+     * Undoes an item's deletion: saves it again in its old place, as a new
+     * record, since a deleted row can't come back (BR-OFF-05).
+     * @param deleted The item `remove` returned.
+     * @param id The new record's ID, from `newId()`.
+     * @param now When the user undid it, in milliseconds since the epoch.
+     * @throws If the write fails; nothing is saved then.
+     */
+    restore: (db: Database, deleted: StoredPeriodItem, id: string, now: number): void =>
+      write(db, now, (w) =>
+        w.insertRecord(table, {
+          id,
+          periodId: deleted.periodId,
+          position: deleted.position,
+          ...itemColumns(deleted),
+        }),
+      ),
+  };
 };
 
-/**
- * Saves a new planned income item last in its period's list, marked pending
- * for sync (BR-INC-01). Only that period has it: other periods keep their
- * own items, and the next period copies it when it is created (BR-INC-03).
- * @param id The new record's ID, from `newId()`.
- * @param now When the user saved it, in milliseconds since the epoch.
- * @throws If the write fails; nothing is saved then.
- */
-export const addIncome = (
-  db: Database,
-  periodId: string,
-  item: PeriodItemFields,
-  id: string,
-  now: number,
-): void =>
-  write(db, now, (w) =>
-    w.insertRecord(incomes, {
-      id,
-      periodId,
-      position: nextPosition(w.db, incomes, periodId),
-      ...itemColumns(item),
-    }),
-  );
+/** A period's planned income items (BR-INC-01, BR-INC-03 to BR-INC-05, BR-INC-07). */
+const plannedIncome = periodItemStore(incomes);
 
-/**
- * Saves the user's changes to a planned income item: its icon, name, amount,
- * note, and repeat (BR-INC-01, BR-INC-04, BR-INC-07). Only its own period changes
- * (BR-INC-03).
- * @param now When the user saved it, in milliseconds since the epoch.
- * @throws If the write fails; nothing is saved then.
- */
-export const updateIncome = (db: Database, id: string, item: PeriodItemFields, now: number): void =>
-  write(db, now, (w) =>
-    w.updateRecord(incomes, itemColumns(item), and(eq(incomes.id, id), isNull(incomes.deletedAt))),
-  );
+export const {
+  read: readIncome,
+  add: addIncome,
+  update: updateIncome,
+  reorder: reorderIncomes,
+  remove: deleteIncome,
+  restore: restoreIncome,
+} = plannedIncome;
 
-/**
- * Saves the user's order of a period's planned income (BR-INC-05). Only
- * the items whose position changes are written, so only they sync.
- * @param ids Every income item of the period, in the new order.
- * @param now When the user reordered them, in milliseconds since the epoch.
- * @throws If a write fails; nothing is saved then.
- */
-export const reorderIncomes = (
-  db: Database,
-  periodId: string,
-  ids: readonly string[],
-  now: number,
-): void => reorderPeriodItems(db, incomes, periodId, ids, now);
+/** A period's fixed expenses (BR-INC-02 to BR-INC-05, BR-INC-07). */
+const fixedExpenseItems = periodItemStore(fixedExpenses);
 
-/**
- * Deletes a planned income item from its period, keeping a marker for sync
- * (BR-INC-01, BR-OFF-05).
- * @param now When the user deleted it, in milliseconds since the epoch.
- * @returns It as it was, for `restoreIncome`, or null if there is none.
- * @throws If the write fails; nothing is deleted then.
- */
-export const deleteIncome = (db: Database, id: string, now: number): StoredPeriodItem | null =>
-  write(db, now, (w) => {
-    const stored = readIncome(w.db, id);
-    if (stored) {
-      w.softDelete(incomes, eq(incomes.id, id));
-    }
-    return stored;
-  });
-
-/**
- * Undoes a planned income item's deletion: saves it again in its old place,
- * as a new record, since a deleted row can't come back (BR-OFF-05).
- * @param deleted The item `deleteIncome` returned.
- * @param id The new record's ID, from `newId()`.
- * @param now When the user undid it, in milliseconds since the epoch.
- * @throws If the write fails; nothing is saved then.
- */
-export const restoreIncome = (
-  db: Database,
-  deleted: StoredPeriodItem,
-  id: string,
-  now: number,
-): void =>
-  write(db, now, (w) =>
-    w.insertRecord(incomes, {
-      id,
-      periodId: deleted.periodId,
-      position: deleted.position,
-      ...itemColumns(deleted),
-    }),
-  );
-
-/**
- * Reads a fixed expense to edit, with its icon and repeat (BR-INC-02, BR-INC-07).
- * @returns It, or null if there is none with the ID, or it was deleted.
- */
-export const readFixedExpense = (db: Database, id: string): StoredPeriodItem | null => {
-  const row = db
-    .select()
-    .from(fixedExpenses)
-    .where(and(eq(fixedExpenses.id, id), isNull(fixedExpenses.deletedAt)))
-    .get();
-  return row
-    ? {
-        id: row.id,
-        periodId: row.periodId,
-        position: row.position,
-        name: row.name,
-        amount: row.amount,
-        note: row.note,
-        repeat: parseRepeat(row.repeatEvery, row.repeatUnit, row.repeatFrom),
-        icon: row.icon,
-      }
-    : null;
-};
-
-/**
- * Saves a new fixed expense last in its period's list, marked pending for
- * sync (BR-INC-02). Only that period has it: other periods keep their own
- * items, and the next period copies it when it is created (BR-INC-03).
- * @param id The new record's ID, from `newId()`.
- * @param now When the user saved it, in milliseconds since the epoch.
- * @throws If the write fails; nothing is saved then.
- */
-export const addFixedExpense = (
-  db: Database,
-  periodId: string,
-  item: PeriodItemFields,
-  id: string,
-  now: number,
-): void =>
-  write(db, now, (w) =>
-    w.insertRecord(fixedExpenses, {
-      id,
-      periodId,
-      position: nextPosition(w.db, fixedExpenses, periodId),
-      ...itemColumns(item),
-    }),
-  );
-
-/**
- * Saves the user's changes to a fixed expense: its icon, name, amount, note,
- * and repeat (BR-INC-02, BR-INC-04, BR-INC-07). Only its own period changes.
- * @param now When the user saved it, in milliseconds since the epoch.
- * @throws If the write fails; nothing is saved then.
- */
-export const updateFixedExpense = (
-  db: Database,
-  id: string,
-  item: PeriodItemFields,
-  now: number,
-): void =>
-  write(db, now, (w) =>
-    w.updateRecord(
-      fixedExpenses,
-      itemColumns(item),
-      and(eq(fixedExpenses.id, id), isNull(fixedExpenses.deletedAt)),
-    ),
-  );
-
-/**
- * Saves the user's order of a period's fixed expenses (BR-INC-05). Only
- * the items whose position changes are written, so only they sync.
- * @param ids Every fixed expense of the period, in the new order.
- * @param now When the user reordered them, in milliseconds since the epoch.
- * @throws If a write fails; nothing is saved then.
- */
-export const reorderFixedExpenses = (
-  db: Database,
-  periodId: string,
-  ids: readonly string[],
-  now: number,
-): void => reorderPeriodItems(db, fixedExpenses, periodId, ids, now);
-
-/**
- * Deletes a fixed expense from its period, keeping a marker for sync
- * (BR-INC-02, BR-OFF-05).
- * @param now When the user deleted it, in milliseconds since the epoch.
- * @returns It as it was, for `restoreFixedExpense`, or null if there is none.
- * @throws If the write fails; nothing is deleted then.
- */
-export const deleteFixedExpense = (
-  db: Database,
-  id: string,
-  now: number,
-): StoredPeriodItem | null =>
-  write(db, now, (w) => {
-    const stored = readFixedExpense(w.db, id);
-    if (stored) {
-      w.softDelete(fixedExpenses, eq(fixedExpenses.id, id));
-    }
-    return stored;
-  });
-
-/**
- * Undoes a fixed expense's deletion: saves it again in its old place, as a
- * new record, since a deleted row can't come back (BR-OFF-05).
- * @param deleted The fixed expense `deleteFixedExpense` returned.
- * @param id The new record's ID, from `newId()`.
- * @param now When the user undid it, in milliseconds since the epoch.
- * @throws If the write fails; nothing is saved then.
- */
-export const restoreFixedExpense = (
-  db: Database,
-  deleted: StoredPeriodItem,
-  id: string,
-  now: number,
-): void =>
-  write(db, now, (w) =>
-    w.insertRecord(fixedExpenses, {
-      id,
-      periodId: deleted.periodId,
-      position: deleted.position,
-      ...itemColumns(deleted),
-    }),
-  );
+export const {
+  read: readFixedExpense,
+  add: addFixedExpense,
+  update: updateFixedExpense,
+  reorder: reorderFixedExpenses,
+  remove: deleteFixedExpense,
+  restore: restoreFixedExpense,
+} = fixedExpenseItems;
 
 /**
  * Sets a period's saving target (BR-TGT-01, BR-TGT-02); 0 clears it. The
@@ -1169,19 +1016,13 @@ export const readPeriodExtraIncome = (db: Database, date: IsoDate): ListedIncome
         syncError: extraIncomes.syncError,
       })
       .from(extraIncomes)
-      .where(
-        and(
-          gte(extraIncomes.date, period.start),
-          lte(extraIncomes.date, period.end),
-          isNull(extraIncomes.deletedAt),
-        ),
-      )
+      .where(datedIn(extraIncomes, period))
       // IDs are UUIDv7s, so two incomes at the same moment list the later-recorded first.
       .orderBy(desc(extraIncomes.receivedAt), desc(extraIncomes.id))
       .all()
       .map(({ pending, syncError, ...income }) => ({
         ...income,
-        sync: syncError !== null ? 'failed' : pending ? 'pending' : 'synced',
+        sync: syncStateOf({ pending, syncError }),
       }))
   );
 };
