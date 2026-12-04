@@ -219,20 +219,22 @@ func TestRunnerCommands(t *testing.T) {
 				expectedCalls:  nil,
 			},
 			testRunnerInput{
-				name:  cmd.name + " stops when the files can't be read after validating",
-				files: pair("1", "a"),
-				setupFunc: func(_ *testing.T, r *Runner) {
+				name:   cmd.name + " reads the migrations directory once",
+				files:  pair("1", "a"),
+				client: &fakeClient{},
+				act: func(t *testing.T, r *Runner) error {
+					t.Helper()
+
 					reads := 0
 					r.parseFilesFn = func(r *Runner) (map[string][]string, error) {
 						reads++
-						if reads > 1 {
-							return nil, errMigrate
-						}
 						return r.parseMigrationFiles()
 					}
+					err := cmd.run(r)
+					assert.Equal(t, 1, reads)
+					return err
 				},
-				act:         act,
-				expectedErr: errMigrate,
+				expectedCalls: []string{cmd.call, "close"},
 			},
 			testRunnerInput{
 				name:        cmd.name + " fails when the client can't be created",
