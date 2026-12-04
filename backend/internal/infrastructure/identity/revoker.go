@@ -34,32 +34,35 @@ type Revoker struct {
 	client *http.Client
 	now    func() time.Time
 
-	// apple signs Apple's client secrets; nil when no Apple key is set.
-	apple          jose.Signer
-	appleTeamID    string
-	appleAudience  string
-	appleTokenURL  string
-	appleRevokeURL string
+	// providers are the providers cfg has credentials for.
+	providers map[application.Provider]oauthProvider
 
-	// googleSecret is the web client's secret; empty when not set.
-	googleSecret    string
-	googleTokenURL  string
-	googleRevokeURL string
+	// apple signs Apple's client secrets; nil when no Apple key is set.
+	apple         jose.Signer
+	appleTeamID   string
+	appleAudience string
+}
+
+// oauthProvider is how the Revoker calls one provider's endpoints.
+type oauthProvider struct {
+	tokenURL, revokeURL string
+	// exchangeForm adds what the token endpoint needs besides the code, the
+	// grant type, and the client ID.
+	exchangeForm func(form url.Values, clientID string) error
+	// revokeForm adds what the revoke endpoint needs besides the token and
+	// its type.
+	revokeForm func(form url.Values, clientID string) error
 }
 
 // NewRevoker creates a Revoker for the providers cfg has credentials for. It
 // fails if the Apple private key isn't a PEM-encoded P-256 key.
 func NewRevoker(cfg config.AuthConfig, client *http.Client, now func() time.Time) (*Revoker, error) {
 	r := &Revoker{
-		client:          client,
-		now:             now,
-		appleTeamID:     cfg.AppleTeamID,
-		appleAudience:   cfg.AppleIssuer,
-		appleTokenURL:   cfg.AppleTokenURL,
-		appleRevokeURL:  cfg.AppleRevokeURL,
-		googleSecret:    cfg.GoogleClientSecret,
-		googleTokenURL:  cfg.GoogleTokenURL,
-		googleRevokeURL: cfg.GoogleRevokeURL,
+		client:        client,
+		now:           now,
+		providers:     map[application.Provider]oauthProvider{},
+		appleTeamID:   cfg.AppleTeamID,
+		appleAudience: cfg.AppleIssuer,
 	}
 	if cfg.AppleRevocationEnabled() {
 		signer, err := appleSigner(cfg.ApplePrivateKey, cfg.AppleKeyID)
@@ -67,8 +70,40 @@ func NewRevoker(cfg config.AuthConfig, client *http.Client, now func() time.Time
 			return nil, err
 		}
 		r.apple = signer
+		r.providers[application.ProviderApple] = oauthProvider{
+			tokenURL:     cfg.AppleTokenURL,
+			revokeURL:    cfg.AppleRevokeURL,
+			exchangeForm: r.setAppleClientSecret,
+			revokeForm: func(form url.Values, clientID string) error {
+				form.Set("client_id", clientID)
+				return r.setAppleClientSecret(form, clientID)
+			},
+		}
+	}
+	if secret := cfg.GoogleClientSecret; secret != "" {
+		r.providers[application.ProviderGoogle] = oauthProvider{
+			tokenURL:  cfg.GoogleTokenURL,
+			revokeURL: cfg.GoogleRevokeURL,
+			exchangeForm: func(form url.Values, _ string) error {
+				form.Set("client_secret", secret)
+				// A server auth code from the mobile SDKs has no redirect URI.
+				form.Set("redirect_uri", "")
+				return nil
+			},
+			revokeForm: func(url.Values, string) error { return nil },
+		}
 	}
 	return r, nil
+}
+
+// provider returns how to call the provider, or ErrRevocationUnsupported when
+// cfg has no credentials for it.
+func (r *Revoker) provider(provider application.Provider) (oauthProvider, error) {
+	p, ok := r.providers[provider]
+	if !ok {
+		return oauthProvider{}, fmt.Errorf("%w: %s", application.ErrRevocationUnsupported, provider)
+	}
+	return p, nil
 }
 
 // appleSigner parses the .p8 key Apple issued and returns an ES256 signer
@@ -104,27 +139,16 @@ func (r *Revoker) Exchange(
 	clientID, code string,
 ) (application.ProviderToken, error) {
 
-	var tokenURL string
+	p, err := r.provider(provider)
+	if err != nil {
+		return application.ProviderToken{}, err
+	}
 	form := url.Values{"code": {code}, "grant_type": {"authorization_code"}, "client_id": {clientID}}
-	switch {
-	case provider == application.ProviderApple && r.apple != nil:
-		secret, err := r.appleClientSecret(clientID)
-		if err != nil {
-			return application.ProviderToken{}, err
-		}
-		form.Set("client_secret", secret)
-		tokenURL = r.appleTokenURL
-	case provider == application.ProviderGoogle && r.googleSecret != "":
-		form.Set("client_secret", r.googleSecret)
-		// A server auth code from the mobile SDKs has no redirect URI.
-		form.Set("redirect_uri", "")
-		tokenURL = r.googleTokenURL
-	default:
-		return application.ProviderToken{},
-			fmt.Errorf("%w: %s", application.ErrRevocationUnsupported, provider)
+	if err := p.exchangeForm(form, clientID); err != nil {
+		return application.ProviderToken{}, err
 	}
 
-	status, body, err := r.post(ctx, tokenURL, form)
+	status, body, err := r.post(ctx, p.tokenURL, form)
 	if err != nil {
 		return application.ProviderToken{}, err
 	}
@@ -153,24 +177,16 @@ func (r *Revoker) Revoke(
 	token application.ProviderToken,
 ) error {
 
-	var revokeURL string
+	p, err := r.provider(provider)
+	if err != nil {
+		return err
+	}
 	form := url.Values{"token": {token.Token}, "token_type_hint": {"refresh_token"}}
-	switch {
-	case provider == application.ProviderApple && r.apple != nil:
-		secret, err := r.appleClientSecret(token.ClientID)
-		if err != nil {
-			return err
-		}
-		form.Set("client_id", token.ClientID)
-		form.Set("client_secret", secret)
-		revokeURL = r.appleRevokeURL
-	case provider == application.ProviderGoogle && r.googleSecret != "":
-		revokeURL = r.googleRevokeURL
-	default:
-		return fmt.Errorf("%w: %s", application.ErrRevocationUnsupported, provider)
+	if err := p.revokeForm(form, token.ClientID); err != nil {
+		return err
 	}
 
-	status, body, err := r.post(ctx, revokeURL, form)
+	status, body, err := r.post(ctx, p.revokeURL, form)
 	if err != nil {
 		return err
 	}
@@ -188,9 +204,9 @@ func (r *Revoker) Revoke(
 	}
 }
 
-// appleClientSecret signs the short-lived JWT Apple accepts as the client
-// secret of clientID.
-func (r *Revoker) appleClientSecret(clientID string) (string, error) {
+// setAppleClientSecret signs the short-lived JWT Apple accepts as the client
+// secret of clientID, and sets it in form.
+func (r *Revoker) setAppleClientSecret(form url.Values, clientID string) error {
 	now := r.now()
 	secret, err := jwt.Signed(r.apple).Claims(jwt.Claims{
 		Issuer:   r.appleTeamID,
@@ -200,9 +216,10 @@ func (r *Revoker) appleClientSecret(clientID string) (string, error) {
 		Expiry:   jwt.NewNumericDate(now.Add(clientSecretTTL)),
 	}).Serialize()
 	if err != nil {
-		return "", fmt.Errorf("failed to sign the Apple client secret: %w", err)
+		return fmt.Errorf("failed to sign the Apple client secret: %w", err)
 	}
-	return secret, nil
+	form.Set("client_secret", secret)
+	return nil
 }
 
 // post sends form to endpoint and returns the status and body. A request

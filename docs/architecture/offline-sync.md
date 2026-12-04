@@ -123,8 +123,8 @@ Syncing runs only while the app is open (BR-OFF-03). There is no background sync
 
 1. The engine reads up to 200 pending rows the API hasn't rejected, oldest change first, with each row's `local_rev`.
 2. It sends `POST /sync/push` with the rows. Each row is sent whole: all its fields plus its sync columns, not just the fields that changed.
-3. The API locks the user's change counter for the rest of the transaction. That puts concurrent pushes from the user's devices in order, so pulls never skip a change.
-4. For each row, the API validates it (types, amounts as minor-unit integers, the record belongs to the user, and an `updated_at` at most 5 minutes ahead of the API's clock) and applies the conflict rules below. A row that wins is stored with the next `change_seq`.
+3. The API validates each row on its own (types, amounts as minor-unit integers, and an `updated_at` at most 5 minutes ahead of the API's clock). Then it locks the user's change counter for the rest of the transaction. That puts concurrent pushes from the user's devices in order, so each push's change numbers come after those of the push before it.
+4. The API reads the stored versions of the valid rows, one query per table, and applies the conflict rules below to each row in order, after checking that the record belongs to the user. A row that wins is stored with the next `change_seq`. The API writes each table's winning rows in one statement, so even a push of 200 rows takes a few dozen statements while it holds the lock.
 5. The API answers with each row's outcome:
    - `applied`: the API now has this change.
    - `superseded`: the API already has a newer change, or a deletion. The next pull brings it.
@@ -137,7 +137,7 @@ Pushing the same rows again is harmless: a row that's already applied has the sa
 ### Pull (arrows 6–9)
 
 1. The engine sends `GET /sync/pull?since=<cursor>`.
-2. The API returns up to 500 of the user's rows with a `change_seq` above the cursor, oldest first, deleted rows included. It also returns the new cursor and whether more rows are waiting.
+2. The API returns up to 500 of the user's rows with a `change_seq` above the cursor, oldest first, deleted rows included. It also returns the new cursor and whether more rows are waiting. It reads every table in one snapshot (a read-only `REPEATABLE READ` transaction), so a push that commits during the pull is in the page whole or not at all. With the lock of push step 3, that means a pull never skips a change.
 3. In one SQLite transaction, the engine writes each row:
    - A row that isn't pending on the device is overwritten.
    - A row that is pending goes through the same conflict rules as on the API. If the pulled version wins, it overwrites the local one and clears `pending`. If the local change wins, it stays pending, and the next push sends it.

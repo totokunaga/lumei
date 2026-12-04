@@ -456,6 +456,16 @@ func TestPushChanges(t *testing.T) {
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
+			name: "400 invalid_request for a table that isn't a string",
+			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
+				t.Helper()
+
+				row := expense.with(syncRow{"table": 7})
+				return pushReq(newGoogleSession(t, ts).AccessToken, row), assertErrorCode("invalid_request")
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
 			name: "400 invalid_request for an amount that isn't an integer (BR-NFR-06)",
 			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
 				t.Helper()
@@ -721,6 +731,29 @@ func TestPullChanges(t *testing.T) {
 				// The category's deletion comes first, but is applied after the expense's.
 				return [][]syncRow{{category, expense}, {deleted, expenseGone}}, category["id"].(string)
 			}, syncRow{"deleted_at": syncBaseTime + 500}),
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name: "200 archives a category deleted in the push that records an expense in it (BR-CAT-05)",
+			prepare: pushCategoryBatches(func() ([][]syncRow, string) {
+				category, expense, deleted := usedCategory()
+				// The expense comes last, but is applied before the deletion.
+				return [][]syncRow{{category}, {deleted, expense}}, category["id"].(string)
+			}, syncRow{"deleted_at": nil, "archived_at": syncBaseTime + 500}),
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name: "200 returns once the last version of a row a push applied twice",
+			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
+				t.Helper()
+
+				session := newGoogleSession(t, ts)
+				expense, edited, _ := expenseVersions()
+				push(t, ts, session.AccessToken, expense, edited)
+				return pullReq(session.AccessToken, 0), assertBody(pulled{
+					Rows: normalized(t, edited), Cursor: 2,
+				})
+			},
 			expectedStatus: http.StatusOK,
 		},
 		{

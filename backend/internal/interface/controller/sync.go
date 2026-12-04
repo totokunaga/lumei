@@ -80,64 +80,62 @@ func (a *APIController) PullChanges(ctx *gin.Context, params generated.PullChang
 	ctx.JSON(http.StatusOK, resp)
 }
 
-// fromSyncRow converts a pushed row to the use case's row.
+// fromSyncRow converts a pushed row to the use case's row. A row of a table
+// the API doesn't have is an error, which PushChanges answers with 400.
 func fromSyncRow(row generated.SyncRow) (application.SyncRow, error) {
-	value, err := row.ValueByDiscriminator()
+	table, err := row.Discriminator()
 	if err != nil {
 		return application.SyncRow{}, err
 	}
-	switch v := value.(type) {
-	case generated.SettingsRow:
-		return application.SyncRow{
-			ID: v.Id, UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt,
-			Record: application.SettingsRecord{
+	switch application.SyncTable(table) {
+	case application.TableSettings:
+		return decodeRow(row.AsSettingsRow, func(v generated.SettingsRow) application.SyncRow {
+			return syncRow(v.Id, v.UpdatedAt, v.DeletedAt, application.SettingsRecord{
 				Region:            v.Region,
 				Currency:          v.Currency,
 				PeriodStartDay:    int(v.PeriodStartDay),
 				BigPurchaseSpread: string(v.BigPurchaseSpread),
 				SetupCompletedAt:  v.SetupCompletedAt,
 				NextPeriodEnd:     v.NextPeriodEnd,
-			},
-		}, nil
-	case generated.CategoryRow:
-		return application.SyncRow{
-			ID: v.Id, UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt,
-			Record: application.CategoryRecord{
+			})
+		})
+	case application.TableCategories:
+		return decodeRow(row.AsCategoryRow, func(v generated.CategoryRow) application.SyncRow {
+			return syncRow(v.Id, v.UpdatedAt, v.DeletedAt, application.CategoryRecord{
 				Name: v.Name, Emoji: v.Emoji, Position: int(v.Position), ArchivedAt: v.ArchivedAt,
-			},
-		}, nil
-	case generated.PeriodRow:
-		return application.SyncRow{
-			ID: v.Id, UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt,
-			Record: application.PeriodRecord{StartDate: v.StartDate, EndDate: v.EndDate},
-		}, nil
-	case generated.IncomeRow:
-		every, unit := fromRepeat(v.RepeatEvery, v.RepeatUnit)
-		return application.SyncRow{
-			ID: v.Id, UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt,
-			Record: application.IncomeRecord{
+			})
+		})
+	case application.TablePeriods:
+		return decodeRow(row.AsPeriodRow, func(v generated.PeriodRow) application.SyncRow {
+			return syncRow(v.Id, v.UpdatedAt, v.DeletedAt,
+				application.PeriodRecord{StartDate: v.StartDate, EndDate: v.EndDate})
+		})
+	case application.TableIncomes:
+		return decodeRow(row.AsIncomeRow, func(v generated.IncomeRow) application.SyncRow {
+			every, unit := fromRepeat(v.RepeatEvery, v.RepeatUnit)
+			item := application.PeriodItem{
 				PeriodID: v.PeriodId, Name: v.Name, Amount: v.Amount, Note: v.Note, Position: int(v.Position),
 				RepeatEvery: every, RepeatUnit: unit, RepeatFrom: v.RepeatFrom, Icon: v.Icon,
-			},
-		}, nil
-	case generated.FixedExpenseRow:
-		every, unit := fromRepeat(v.RepeatEvery, v.RepeatUnit)
-		return application.SyncRow{
-			ID: v.Id, UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt,
-			Record: application.FixedExpenseRecord{
+			}
+			return syncRow(v.Id, v.UpdatedAt, v.DeletedAt, application.IncomeRecord{PeriodItem: item})
+		})
+	case application.TableFixedExpenses:
+		return decodeRow(row.AsFixedExpenseRow, func(v generated.FixedExpenseRow) application.SyncRow {
+			every, unit := fromRepeat(v.RepeatEvery, v.RepeatUnit)
+			item := application.PeriodItem{
 				PeriodID: v.PeriodId, Name: v.Name, Amount: v.Amount, Note: v.Note, Position: int(v.Position),
 				RepeatEvery: every, RepeatUnit: unit, RepeatFrom: v.RepeatFrom, Icon: v.Icon,
-			},
-		}, nil
-	case generated.SavingTargetRow:
-		return application.SyncRow{
-			ID: v.Id, UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt,
-			Record: application.SavingTargetRecord{PeriodID: v.PeriodId, Amount: v.Amount},
-		}, nil
-	case generated.ExpenseRow:
-		return application.SyncRow{
-			ID: v.Id, UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt,
-			Record: application.ExpenseRecord{
+			}
+			return syncRow(v.Id, v.UpdatedAt, v.DeletedAt, application.FixedExpenseRecord{PeriodItem: item})
+		})
+	case application.TableSavingTargets:
+		return decodeRow(row.AsSavingTargetRow, func(v generated.SavingTargetRow) application.SyncRow {
+			return syncRow(v.Id, v.UpdatedAt, v.DeletedAt,
+				application.SavingTargetRecord{PeriodID: v.PeriodId, Amount: v.Amount})
+		})
+	case application.TableExpenses:
+		return decodeRow(row.AsExpenseRow, func(v generated.ExpenseRow) application.SyncRow {
+			return syncRow(v.Id, v.UpdatedAt, v.DeletedAt, application.ExpenseRecord{
 				Amount:        v.Amount,
 				CategoryID:    v.CategoryId,
 				Date:          v.Date,
@@ -146,18 +144,36 @@ func fromSyncRow(row generated.SyncRow) (application.SyncRow, error) {
 				Description:   v.Description,
 				Latitude:      v.Latitude,
 				Longitude:     v.Longitude,
-			},
-		}, nil
+			})
+		})
+	case application.TableExtraIncomes:
+		return decodeRow(row.AsExtraIncomeRow, func(v generated.ExtraIncomeRow) application.SyncRow {
+			return syncRow(v.Id, v.UpdatedAt, v.DeletedAt, application.ExtraIncomeRecord{
+				Amount: v.Amount, Date: v.Date, ReceivedAt: v.ReceivedAt, Description: v.Description,
+			})
+		})
 	default:
-		// The discriminator has no other values.
-		e := value.(generated.ExtraIncomeRow) //nolint:forcetypeassert // see above
-		return application.SyncRow{
-			ID: e.Id, UpdatedAt: e.UpdatedAt, DeletedAt: e.DeletedAt,
-			Record: application.ExtraIncomeRecord{
-				Amount: e.Amount, Date: e.Date, ReceivedAt: e.ReceivedAt, Description: e.Description,
-			},
-		}, nil
+		return application.SyncRow{}, fmt.Errorf("unknown table %q", table)
 	}
+}
+
+// decodeRow decodes a pushed row as its table's API type with as, then
+// converts it with convert.
+func decodeRow[V any](
+	as func() (V, error),
+	convert func(V) application.SyncRow,
+) (application.SyncRow, error) {
+
+	v, err := as()
+	if err != nil {
+		return application.SyncRow{}, err
+	}
+	return convert(v), nil
+}
+
+// syncRow builds a use case row from its sync columns and its record.
+func syncRow(id string, updatedAt int64, deletedAt *int64, rec application.SyncRecord) application.SyncRow {
+	return application.SyncRow{ID: id, UpdatedAt: updatedAt, DeletedAt: deletedAt, Record: rec}
 }
 
 // toSyncRow converts a stored row to its API representation.

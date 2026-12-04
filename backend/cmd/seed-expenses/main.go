@@ -5,8 +5,9 @@
 // no expenses yet, it adds one to three expenses with random active
 // categories, amounts, and times. It keeps spending so far at or under the
 // spending limit (BR-CALC-06) on every day up to today, counting the
-// expenses already there. The rows are written the way a push writes them,
-// with the user's next change numbers, so the app pulls them on its next sync.
+// expenses already there. The rows are saved by the push's own repository
+// (SyncRepository.Apply), with the user's next change numbers, so the app
+// pulls them on its next sync.
 //
 // Usage, from backend/ with the dev stack running (make up-d):
 //
@@ -27,9 +28,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
+	"github.com/totokunaga/lumei/backend/internal/application"
 	"github.com/totokunaga/lumei/backend/internal/config"
 	"github.com/totokunaga/lumei/backend/internal/infrastructure/database/rdb"
 	"github.com/totokunaga/lumei/backend/internal/infrastructure/database/rdb/driver"
+	"github.com/totokunaga/lumei/backend/internal/infrastructure/database/rdb/repository"
 )
 
 // localHosts are the database hosts the tool writes to. They are all on this
@@ -106,12 +109,17 @@ type expense struct {
 	spentAt    time.Time
 }
 
-// seedExpenses adds the expenses in one transaction, holding the user's
-// sync_state row as a push does, and returns how many it added.
+// seedExpenses adds the expenses with SyncRepository.Apply, as a push does,
+// and returns how many it added, or would add on a dry run. It reads the
+// period, the categories, and the budget inside Apply, while it holds the
+// user's change counter, so no push changes them before the expenses are
+// saved.
 func seedExpenses(
 	ctx context.Context, db *bun.DB, email string, now time.Time, random *rand.Rand, dryRun bool,
 ) (int, error) {
 
+	// Apply runs in this transaction, so the reads see what Apply locked, and
+	// a dry run rolls the lock back too.
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("failed to begin transaction: %w", err)
@@ -127,15 +135,54 @@ func seedExpenses(
 		return 0, fmt.Errorf("failed to find the user: %w", err)
 	}
 
+	var expenses []expense
+	err = repository.NewSyncRepository(tx).Apply(ctx, userID,
+		func(ctx context.Context, w application.SyncWriter) error {
+			var err error
+			if expenses, err = plan(ctx, tx, userID, now, random); err != nil {
+				return err
+			}
+			for _, e := range expenses {
+				fmt.Printf("  %s %s  %-16s %10d\n",
+					e.date.Format(dateLayout), e.spentAt.Format("15:04"), e.category, e.amount)
+			}
+			if dryRun {
+				return nil
+			}
+			for _, e := range expenses {
+				if err := w.Save(ctx, e.row(now)); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	if err != nil {
+		return 0, err
+	}
+	if dryRun || len(expenses) == 0 {
+		return len(expenses), nil
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("failed to commit: %w", err)
+	}
+	return len(expenses), nil
+}
+
+// plan reads the user's current period, categories, and budget, and generates
+// the expenses to add.
+func plan(
+	ctx context.Context, tx bun.Tx, userID uuid.UUID, now time.Time, random *rand.Rand,
+) ([]expense, error) {
+
 	var currency string
-	err = tx.QueryRowContext(ctx,
+	err := tx.QueryRowContext(ctx,
 		"SELECT currency FROM settings WHERE user_id = ? AND deleted_at IS NULL", userID,
 	).Scan(&currency)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return 0, errors.New("the user hasn't finished setup, or it hasn't synced yet")
+			return nil, errors.New("the user hasn't finished setup, or it hasn't synced yet")
 		}
-		return 0, fmt.Errorf("failed to read the settings: %w", err)
+		return nil, fmt.Errorf("failed to read the settings: %w", err)
 	}
 
 	// Today in this machine's time zone, which the simulator shares.
@@ -149,45 +196,29 @@ func seedExpenses(
 	).Scan(&p.id, &start, &end)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return 0, errors.New("no period contains today: open the app so it creates and syncs one")
+			return nil, errors.New("no period contains today: open the app so it creates and syncs one")
 		}
-		return 0, fmt.Errorf("failed to find the current period: %w", err)
+		return nil, fmt.Errorf("failed to find the current period: %w", err)
 	}
 	if p.start, err = time.Parse(dateLayout, start[:10]); err != nil {
-		return 0, fmt.Errorf("failed to read the period's start: %w", err)
+		return nil, fmt.Errorf("failed to read the period's start: %w", err)
 	}
 	if p.end, err = time.Parse(dateLayout, end[:10]); err != nil {
-		return 0, fmt.Errorf("failed to read the period's end: %w", err)
+		return nil, fmt.Errorf("failed to read the period's end: %w", err)
 	}
 	if !p.start.Before(today) {
-		return 0, errors.New("the period starts today, so it has no past days to fill")
+		return nil, errors.New("the period starts today, so it has no past days to fill")
 	}
 
 	categories, err := activeCategories(ctx, tx, userID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	b, err := readBudget(ctx, tx, userID, p)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-
-	expenses := generate(p, today, b, categories, unitOf(currency), random)
-	for _, e := range expenses {
-		fmt.Printf("  %s %s  %-16s %10d\n",
-			e.date.Format(dateLayout), e.spentAt.Format("15:04"), e.category, e.amount)
-	}
-	if dryRun || len(expenses) == 0 {
-		return len(expenses), nil
-	}
-
-	if err := insert(ctx, tx, userID, expenses, now); err != nil {
-		return 0, err
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("failed to commit: %w", err)
-	}
-	return len(expenses), nil
+	return generate(p, today, b, categories, unitOf(currency), random), nil
 }
 
 // category is an active category to pick from.
@@ -379,34 +410,19 @@ func split(total int64, count int, unit int64, random *rand.Rand) []int64 {
 	return amounts
 }
 
-// insert writes the expenses as a push would: each with the user's next change number.
-func insert(ctx context.Context, tx bun.Tx, userID uuid.UUID, expenses []expense, now time.Time) error {
-	if _, err := tx.ExecContext(ctx,
-		"INSERT INTO sync_state (user_id) VALUES (?) ON CONFLICT DO NOTHING", userID); err != nil {
-		return fmt.Errorf("failed to create the change counter: %w", err)
+// row returns the expense as a row a device pushes, changed at now: not a big
+// purchase, with no description or location.
+func (e expense) row(now time.Time) application.SyncRow {
+	return application.SyncRow{
+		ID:        e.id.String(),
+		UpdatedAt: now.UnixMilli(),
+		Record: application.ExpenseRecord{
+			Amount:     e.amount,
+			CategoryID: e.categoryID.String(),
+			Date:       e.date.Format(dateLayout),
+			SpentAt:    e.spentAt.UnixMilli(),
+		},
 	}
-	var seq int64
-	if err := tx.QueryRowContext(ctx,
-		"SELECT change_seq FROM sync_state WHERE user_id = ? FOR UPDATE", userID).Scan(&seq); err != nil {
-		return fmt.Errorf("failed to lock the change counter: %w", err)
-	}
-	for _, e := range expenses {
-		seq++
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO expenses
-			 (id, user_id, updated_at, change_seq, amount, category_id, date, spent_at, is_big_purchase)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, false)`,
-			e.id, userID, now.UnixMilli(), seq, e.amount, e.categoryID,
-			e.date.Format(dateLayout), e.spentAt.UnixMilli(),
-		); err != nil {
-			return fmt.Errorf("failed to add an expense: %w", err)
-		}
-	}
-	if _, err := tx.ExecContext(ctx,
-		"UPDATE sync_state SET change_seq = ? WHERE user_id = ?", seq, userID); err != nil {
-		return fmt.Errorf("failed to update the change counter: %w", err)
-	}
-	return nil
 }
 
 // unitOf returns the smallest step of a generated amount: 10 for a currency

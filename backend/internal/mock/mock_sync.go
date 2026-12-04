@@ -94,49 +94,49 @@ func (m *MockSyncWriter) EXPECT() *MockSyncWriterMockRecorder {
 	return m.recorder
 }
 
-// CategoryInUse mocks base method.
-func (m *MockSyncWriter) CategoryInUse(ctx context.Context, categoryID string) (bool, error) {
+// CategoriesInUse mocks base method.
+func (m *MockSyncWriter) CategoriesInUse(ctx context.Context, ids []string) (map[string]bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CategoryInUse", ctx, categoryID)
-	ret0, _ := ret[0].(bool)
+	ret := m.ctrl.Call(m, "CategoriesInUse", ctx, ids)
+	ret0, _ := ret[0].(map[string]bool)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// CategoryInUse indicates an expected call of CategoryInUse.
-func (mr *MockSyncWriterMockRecorder) CategoryInUse(ctx, categoryID any) *gomock.Call {
+// CategoriesInUse indicates an expected call of CategoriesInUse.
+func (mr *MockSyncWriterMockRecorder) CategoriesInUse(ctx, ids any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CategoryInUse", reflect.TypeOf((*MockSyncWriter)(nil).CategoryInUse), ctx, categoryID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CategoriesInUse", reflect.TypeOf((*MockSyncWriter)(nil).CategoriesInUse), ctx, ids)
 }
 
-// CategoryNameTaken mocks base method.
-func (m *MockSyncWriter) CategoryNameTaken(ctx context.Context, name, exceptID string) (bool, error) {
+// CategoryNamesTaken mocks base method.
+func (m *MockSyncWriter) CategoryNamesTaken(ctx context.Context, names []string, exceptID string) (map[string]bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CategoryNameTaken", ctx, name, exceptID)
-	ret0, _ := ret[0].(bool)
+	ret := m.ctrl.Call(m, "CategoryNamesTaken", ctx, names, exceptID)
+	ret0, _ := ret[0].(map[string]bool)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// CategoryNameTaken indicates an expected call of CategoryNameTaken.
-func (mr *MockSyncWriterMockRecorder) CategoryNameTaken(ctx, name, exceptID any) *gomock.Call {
+// CategoryNamesTaken indicates an expected call of CategoryNamesTaken.
+func (mr *MockSyncWriterMockRecorder) CategoryNamesTaken(ctx, names, exceptID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CategoryNameTaken", reflect.TypeOf((*MockSyncWriter)(nil).CategoryNameTaken), ctx, name, exceptID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CategoryNamesTaken", reflect.TypeOf((*MockSyncWriter)(nil).CategoryNamesTaken), ctx, names, exceptID)
 }
 
-// Find mocks base method.
-func (m *MockSyncWriter) Find(ctx context.Context, table application.SyncTable, id string) (application.StoredRow, error) {
+// FindAll mocks base method.
+func (m *MockSyncWriter) FindAll(ctx context.Context, table application.SyncTable, ids []string) (map[string]application.StoredRow, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Find", ctx, table, id)
-	ret0, _ := ret[0].(application.StoredRow)
+	ret := m.ctrl.Call(m, "FindAll", ctx, table, ids)
+	ret0, _ := ret[0].(map[string]application.StoredRow)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Find indicates an expected call of Find.
-func (mr *MockSyncWriterMockRecorder) Find(ctx, table, id any) *gomock.Call {
+// FindAll indicates an expected call of FindAll.
+func (mr *MockSyncWriterMockRecorder) FindAll(ctx, table, ids any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockSyncWriter)(nil).Find), ctx, table, id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindAll", reflect.TypeOf((*MockSyncWriter)(nil).FindAll), ctx, table, ids)
 }
 
 // Save mocks base method.

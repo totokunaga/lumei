@@ -134,21 +134,28 @@ func (r *Runner) createMigrateClient() (migrateClient, error) {
 
 // Validate performs pre-flight checks on the migrations directory.
 func (r *Runner) Validate() error {
+	_, err := r.validate()
+	return err
+}
+
+// validate performs the pre-flight checks and returns the migration files it
+// read, so a command reads the directory once.
+func (r *Runner) validate() (map[string][]string, error) {
 	r.logger.Info("validating migrations", "path", r.migrationsPath)
 
 	info, err := os.Stat(r.migrationsPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return &ValidationError{
+			return nil, &ValidationError{
 				Message: "migrations directory does not exist",
 				Details: []string{fmt.Sprintf("path: %s", r.migrationsPath)},
 			}
 		}
-		return fmt.Errorf("failed to stat migrations directory: %w", err)
+		return nil, fmt.Errorf("failed to stat migrations directory: %w", err)
 	}
 
 	if !info.IsDir() {
-		return &ValidationError{
+		return nil, &ValidationError{
 			Message: "migrations path is not a directory",
 			Details: []string{fmt.Sprintf("path: %s", r.migrationsPath)},
 		}
@@ -156,26 +163,29 @@ func (r *Runner) Validate() error {
 
 	migrationFiles, err := r.parseFilesFn(r)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if err := validateMigrationPairs(migrationFiles); err != nil {
-		return err
+		return nil, err
 	}
 
 	if err := r.validateMigrationVersions(migrationFiles); err != nil {
-		return err
+		return nil, err
 	}
 
 	r.logger.Info("migration validation successful", "count", len(migrationFiles))
-	return nil
+	return migrationFiles, nil
 }
+
+// migrationFileName matches a migration file's name, capturing its version,
+// its description, and its direction.
+var migrationFileName = regexp.MustCompile(`^(\d+)_(.+)\.(up|down)\.sql$`)
 
 // parseMigrationFiles reads and parses migration files from the directory,
 // returning a map of version to the directions ("up"/"down") found for it.
 func (r *Runner) parseMigrationFiles() (map[string][]string, error) {
 	migrationFiles := make(map[string][]string)
-	pattern := regexp.MustCompile(`^(\d+)_(.+)\.(up|down)\.sql$`)
 
 	err := filepath.WalkDir(r.migrationsPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -188,7 +198,7 @@ func (r *Runner) parseMigrationFiles() (map[string][]string, error) {
 			return nil
 		}
 
-		matches := pattern.FindStringSubmatch(d.Name())
+		matches := migrationFileName.FindStringSubmatch(d.Name())
 		if matches == nil {
 			// Skip non-migration files (e.g. templates, README).
 			return nil
@@ -252,9 +262,12 @@ func validateMigrationPairs(migrationFiles map[string][]string) error {
 	return nil
 }
 
-// validateMigrationVersions checks that every version is a valid numeric
-// timestamp. It doesn't check that versions are unique, because migrationFiles
-// is keyed by version string and can't hold a duplicate.
+// validateMigrationVersions checks that every version fits golang-migrate's
+// uint64 version. The file pattern takes any number of digits, but
+// golang-migrate silently skips a file whose version overflows, e.g. one of 21
+// digits, so that migration would never run. It doesn't check that versions
+// are unique, because migrationFiles is keyed by version string and can't hold
+// a duplicate.
 func (r *Runner) validateMigrationVersions(migrationFiles map[string][]string) error {
 	if len(migrationFiles) == 0 {
 		r.logger.Warn("no migration files found")
@@ -276,55 +289,27 @@ func (r *Runner) validateMigrationVersions(migrationFiles map[string][]string) e
 // Run executes all pending migrations.
 func (r *Runner) Run() error {
 	r.logger.Info("starting migrations", "path", r.migrationsPath, "dryRun", r.dryRun)
-
-	if done, err := r.preflight(); err != nil || done {
-		return err
-	}
-
-	m, err := r.migrateClientFn(r)
-	if err != nil {
-		r.logger.Error("failed to create migrate client", "error", err)
-		return err
-	}
-	defer m.Close()
-
-	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
-		r.logger.Error("failed to run migrations", "error", err)
-		return fmt.Errorf("failed to run migrations: %w", err)
-	}
-
-	r.logger.Info("migrations completed successfully")
-	return nil
+	return r.migrate(migrateClient.Up, "failed to run migrations", "migrations completed successfully")
 }
 
 // Down rolls back the most recent migration.
 func (r *Runner) Down() error {
 	r.logger.Warn("rolling back last migration")
-
-	if done, err := r.preflight(); err != nil || done {
-		return err
-	}
-
-	m, err := r.migrateClientFn(r)
-	if err != nil {
-		r.logger.Error("failed to create migrate client", "error", err)
-		return err
-	}
-	defer m.Close()
-
-	if err := m.Steps(-1); err != nil && !errors.Is(err, migrate.ErrNoChange) {
-		r.logger.Error("failed to rollback migration", "error", err)
-		return fmt.Errorf("failed to rollback migration: %w", err)
-	}
-
-	r.logger.Info("migration rolled back successfully")
-	return nil
+	return r.migrate(func(m migrateClient) error { return m.Steps(-1) },
+		"failed to rollback migration", "migration rolled back successfully")
 }
 
 // DownAll rolls back all migrations.
 func (r *Runner) DownAll() error {
 	r.logger.Warn("rolling back all migrations")
+	return r.migrate(migrateClient.Down,
+		"failed to rollback all migrations", "all migrations rolled back successfully")
+}
 
+// migrate runs the pre-flight checks, then step on a new migrate client,
+// counting golang-migrate's ErrNoChange as success. failure wraps step's error,
+// and success is logged when step succeeds.
+func (r *Runner) migrate(step func(migrateClient) error, failure, success string) error {
 	if done, err := r.preflight(); err != nil || done {
 		return err
 	}
@@ -336,12 +321,12 @@ func (r *Runner) DownAll() error {
 	}
 	defer m.Close()
 
-	if err := m.Down(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
-		r.logger.Error("failed to rollback all migrations", "error", err)
-		return fmt.Errorf("failed to rollback all migrations: %w", err)
+	if err := step(m); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+		r.logger.Error(failure, "error", err)
+		return fmt.Errorf("%s: %w", failure, err)
 	}
 
-	r.logger.Info("all migrations rolled back successfully")
+	r.logger.Info(success)
 	return nil
 }
 
@@ -381,17 +366,14 @@ func (r *Runner) preflight() (done bool, err error) {
 		return false, nil
 	}
 
-	if err := r.Validate(); err != nil {
+	migrationFiles, err := r.validate()
+	if err != nil {
 		r.logger.Error("migration validation failed", "error", err)
 		return false, err
 	}
 
 	// golang-migrate fails on an empty directory instead of reporting no
 	// change, so there is nothing to run until the first migration exists.
-	migrationFiles, err := r.parseFilesFn(r)
-	if err != nil {
-		return false, err
-	}
 	if len(migrationFiles) == 0 {
 		r.logger.Info("no migration files, nothing to do")
 		return true, nil

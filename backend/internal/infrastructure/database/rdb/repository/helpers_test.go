@@ -2,15 +2,21 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect/pgdialect"
+
+	"github.com/totokunaga/lumei/backend/internal/config"
+	"github.com/totokunaga/lumei/backend/internal/infrastructure/database/rdb/driver"
 )
 
 // errConnReset stands in for any error the driver returns from a statement that
@@ -36,14 +42,19 @@ type testRepositoryInput[I, O, M any] struct {
 	// setupFunc runs before the repository method and sets up what it needs.
 	setupFunc func()
 
+	// postgres runs the case against the test database `make test` starts,
+	// instead of sqlmock, for behavior only a real database shows, e.g. what
+	// concurrent transactions see. newTestEnv then gets a nil Sqlmock.
+	postgres bool
+
 	// assertFunc checks the output and error the repository method returns.
 	assertFunc func(t *testing.T, output, expected O, err error, expectedErrMsg string)
 }
 
 // runRepositoryTestCases runs a slice of repository test cases.
 // Each subtest calls newTestEnv to create fresh mocks and repository instances.
-// newTestEnv gets a gomock.Controller, a *bun.DB backed by sqlmock, and the sqlmock.Sqlmock,
-// so a test environment can set up both interface mocks and database expectations.
+// newTestEnv gets a *bun.DB backed by sqlmock and the sqlmock.Sqlmock, or, for
+// a postgres case, a *bun.DB connected to the test database and a nil Sqlmock.
 // execute calls the repository method with the given input and mocks.
 func runRepositoryTestCases[I, O, M any](
 	t *testing.T,
@@ -57,11 +68,18 @@ func runRepositoryTestCases[I, O, M any](
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			sqlDB, dbMock, err := sqlmock.New()
-			require.NoError(t, err)
-			defer sqlDB.Close()
-
-			db := bun.NewDB(sqlDB, pgdialect.New())
+			var db *bun.DB
+			var dbMock sqlmock.Sqlmock
+			var err error
+			if tt.postgres {
+				db = openTestDatabase(t)
+			} else {
+				var sqlDB *sql.DB
+				sqlDB, dbMock, err = sqlmock.New()
+				require.NoError(t, err)
+				defer sqlDB.Close()
+				db = bun.NewDB(sqlDB, pgdialect.New())
+			}
 
 			mocks := newTestEnv(db, dbMock)
 
@@ -87,9 +105,63 @@ func runRepositoryTestCases[I, O, M any](
 				tt.assertFunc(t, output, tt.expectedOutput, err, tt.expectedErrMsg)
 			}
 
-			assert.NoError(t, dbMock.ExpectationsWereMet())
+			if dbMock != nil {
+				assert.NoError(t, dbMock.ExpectationsWereMet())
+			}
 		})
 	}
+}
+
+// openTestDatabase connects to the test database with the RDB_* variables
+// `make test` sets, and closes the connection when the test ends. The
+// database is migrated and shared with every other test, so a case must give
+// its rows IDs no other case uses, e.g. with newTestUser.
+func openTestDatabase(t *testing.T) *bun.DB {
+	t.Helper()
+
+	cfg, err := config.LoadMigrate()
+	require.NoError(t, err)
+	sqlDB, err := driver.NewPostgresDriver(cfg.RDB).Open(cfg.RDB.DSN())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	return bun.NewDB(sqlDB, pgdialect.New())
+}
+
+// newTestUser adds a user no other case uses to the test database and
+// returns its ID.
+func newTestUser(ctx context.Context, db bun.IDB) (uuid.UUID, error) {
+	id := uuid.New()
+	_, err := db.NewRaw("INSERT INTO users (id, email) VALUES (?, ?)", id, id.String()+"@example.com").Exec(ctx)
+	return id, err
+}
+
+// queryHook is a bun query hook that counts the statements a database
+// handle sends and runs after, if set, once each statement has finished.
+type queryHook struct {
+	mu      sync.Mutex
+	queries []string
+	after   func(ctx context.Context, query string)
+}
+
+// BeforeQuery implements bun.QueryHook.
+func (*queryHook) BeforeQuery(ctx context.Context, _ *bun.QueryEvent) context.Context { return ctx }
+
+// AfterQuery implements bun.QueryHook.
+func (h *queryHook) AfterQuery(ctx context.Context, event *bun.QueryEvent) {
+	h.mu.Lock()
+	h.queries = append(h.queries, event.Query)
+	after := h.after
+	h.mu.Unlock()
+	if after != nil {
+		after(ctx, event.Query)
+	}
+}
+
+// count returns how many statements the handle has sent.
+func (h *queryHook) count() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.queries)
 }
 
 func assertError[O any](t *testing.T, output O, _ O, err error, expectedErrMsg string) {

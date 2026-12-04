@@ -57,21 +57,18 @@ if ! diff -q "$here/coverage.lock" "$out/fingerprints" > /dev/null; then
   echo "  Compare each changed function with the model before trusting a pass."
 fi
 
-# --- 2. Runs. Each: name|seed categories|pull reads one snapshot|invariants|properties|expect ---
+# --- 2. Runs. Each: name|seed categories|invariants|properties|expect ---
 # Scenario "edit": two default categories (c1, c2) and one expense (e1).
 # Scenario "create": one default category (c1); c2 can be created.
-COMMON_INV="TypeOK UsedCategoryKept SyncedRowsExist NoChangeLost"
+COMMON_INV="TypeOK UsedCategoryKept SyncedRowsExist NoChangeLost Converged"
 COMMON_PROP="ExpenseDeletionWins DeletionHonored"
 runs=(
-  "as-coded/edit|{\"c1\", \"c2\"}|FALSE|$COMMON_INV|$COMMON_PROP|pass"
-  "as-coded/create|{\"c1\"}|FALSE|$COMMON_INV|$COMMON_PROP|pass"
-  "one-snapshot-pull/edit|{\"c1\", \"c2\"}|TRUE|$COMMON_INV Converged|$COMMON_PROP|pass"
-  "one-snapshot-pull/create|{\"c1\"}|TRUE|$COMMON_INV Converged|$COMMON_PROP|pass"
-  "F1 pull skips a change|{\"c1\"}|FALSE|Converged||Converged"
-  "F2 deleted category comes back active|{\"c1\", \"c2\"}|FALSE||CategoryDeletionUndoneOnlyForExpense|CategoryDeletionUndoneOnlyForExpense"
+  "as-coded/edit|{\"c1\", \"c2\"}|$COMMON_INV|$COMMON_PROP|pass"
+  "as-coded/create|{\"c1\"}|$COMMON_INV|$COMMON_PROP|pass"
+  "F2 deleted category comes back active|{\"c1\", \"c2\"}||CategoryDeletionUndoneOnlyForExpense|CategoryDeletionUndoneOnlyForExpense"
 )
 
-# write_cfg FILE SEEDS PULL INVARIANTS PROPERTIES
+# write_cfg FILE SEEDS INVARIANTS PROPERTIES
 write_cfg() {
   {
     echo "CONSTANTS"
@@ -81,13 +78,12 @@ write_cfg() {
     echo "    SeedCats = $2"
     echo "    MaxClock = 4"
     echo "    MaxSeq = 6"
-    echo "    PullOneSnapshot = $3"
     echo "SPECIFICATION Spec"
     echo "CONSTRAINT StateBound"
     echo "SYMMETRY DeviceSymmetry"
     echo "CHECK_DEADLOCK FALSE"
-    if [ -n "$4" ]; then echo "INVARIANTS $4"; fi
-    if [ -n "$5" ]; then echo "PROPERTIES $5"; fi
+    if [ -n "$3" ]; then echo "INVARIANTS $3"; fi
+    if [ -n "$4" ]; then echo "PROPERTIES $4"; fi
   } > "$1"
 }
 
@@ -113,11 +109,11 @@ steps() { grep -oE "^State [0-9]+: <[A-Za-z]+" "$1" | sed 's/.*<//' | paste -sd'
 status=0
 i=0
 for run in "${runs[@]}"; do
-  IFS='|' read -r name seeds pull inv prop expect <<< "$run"
+  IFS='|' read -r name seeds inv prop expect <<< "$run"
   i=$((i + 1))
   dir="$out/run$i"; log="$dir/tlc.out"
   mkdir -p "$dir"; cp "$spec" "$dir/LumeiSync.tla"
-  write_cfg "$dir/run.cfg" "$seeds" "$pull" "$inv" "$prop"
+  write_cfg "$dir/run.cfg" "$seeds" "$inv" "$prop"
   result=$(tlc "$dir")
   states=$(grep -oE "[0-9,]+ distinct states found" "$log" | tail -1 || true)
   if [ "$expect" = pass ] && [ "$result" = pass ]; then
@@ -138,7 +134,7 @@ for run in "${runs[@]}"; do
 done
 
 # --- 3. Mutants: each breaks the model the way a code change could, and
-# must be caught. Each runs with the one-snapshot pull, so F1 can't hide it.
+# must be caught.
 # Each: name|sed expression on LumeiSync.tla|seed categories|property ---
 if [ "$mode" = mutants ]; then
   mutants=(
@@ -149,6 +145,7 @@ if [ "$mode" = mutants ]; then
     "pull overwrites pending rows|s/^Keep(d, r) == .*/Keep(d, r) == FALSE/|{\"c1\", \"c2\"}|NoChangeLost"
     "API drops the push but answers|s/srv' = ApplyAll(srv, d, ApplyOrder(d, Outgoing(d)))/srv' = srv/|{\"c1\"}|SyncedRowsExist"
     "applyOrder removed|s/Sorted(d, R \\\\ dels) \\\\o Sorted(d, dels)/Sorted(d, R)/|{\"c1\", \"c2\"}|DeletionHonored"
+    "pull leaves out the categories table|s/= Read(d, Recs)\]/= Read(d, Exps)]/|{\"c1\"}|Converged"
   )
   echo
   echo "Mutants (each must be caught):"
@@ -166,8 +163,8 @@ if [ "$mode" = mutants ]; then
     # Check only the property the mutant targets, so each property is shown
     # to fail on its own.
     case "$want" in
-      ExpenseDeletionWins|DeletionHonored) write_cfg "$dir/run.cfg" "$seeds" TRUE "" "$want" ;;
-      *) write_cfg "$dir/run.cfg" "$seeds" TRUE "$want" "" ;;
+      ExpenseDeletionWins|DeletionHonored) write_cfg "$dir/run.cfg" "$seeds" "" "$want" ;;
+      *) write_cfg "$dir/run.cfg" "$seeds" "$want" "" ;;
     esac
     result=$(tlc "$dir")
     if [ "$result" = "violated $want" ]; then
