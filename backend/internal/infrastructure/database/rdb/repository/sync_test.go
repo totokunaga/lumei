@@ -10,6 +10,8 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect/pgdialect"
 
@@ -48,6 +50,18 @@ func expectLocked(m syncRepoMocks) {
 	m.db.ExpectExec(`INSERT INTO sync_state`).WillReturnResult(sqlmock.NewResult(0, 1))
 	m.db.ExpectQuery(`SELECT change_seq FROM sync_state`).
 		WillReturnRows(sqlmock.NewRows([]string{"change_seq"}).AddRow(0))
+}
+
+// assertErrorWithout builds an assertFunc requiring an error with the
+// expected message whose text leaves out secret, e.g. a name the user typed.
+func assertErrorWithout[O any](secret string) func(*testing.T, O, O, error, string) {
+	return func(t *testing.T, _, _ O, err error, expectedErrMsg string) {
+		t.Helper()
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), expectedErrMsg)
+		assert.NotContains(t, err.Error(), secret)
+	}
 }
 
 // applyFunc is the callback Apply runs in its transaction.
@@ -129,7 +143,8 @@ func TestSyncRepository_Apply(t *testing.T) {
 			assertFunc:     assertErrorOnly[struct{}],
 		},
 		{
-			name: "wraps a failure to look up a category name (BR-CAT-04)",
+			// The API logs the error, and logs leave out names (BR-NFR-02).
+			name: "wraps a failure to look up a category name, leaving the name out (BR-CAT-04, BR-NFR-02)",
 			input: func(ctx context.Context, w application.SyncWriter) error {
 				_, err := w.CategoryNameTaken(ctx, "Coffee", syncRowID)
 				return err
@@ -139,8 +154,8 @@ func TestSyncRepository_Apply(t *testing.T) {
 				m.db.ExpectQuery(`SELECT EXISTS`).WillReturnError(errConnReset)
 				m.db.ExpectRollback()
 			},
-			expectedErrMsg: `failed to look up category name "Coffee"`,
-			assertFunc:     assertErrorOnly[struct{}],
+			expectedErrMsg: "failed to look up a category name",
+			assertFunc:     assertErrorWithout[struct{}]("Coffee"),
 		},
 		{
 			name: "wraps a failure to look up a category's expenses (BR-CAT-05)",
