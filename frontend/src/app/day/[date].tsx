@@ -7,8 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CountingText } from '@/components/counting-text';
 import { deleteExpenseWithUndo } from '@/components/delete-expense';
-import { ExpenseRow } from '@/components/expense-row';
 import { riseIn } from '@/components/motion';
+import { RecordRow } from '@/components/record-row';
 import { SheetHeader } from '@/components/sheet-frame';
 import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
@@ -114,9 +114,10 @@ export default function DayScreen() {
         {expenses.length > 0 ? (
           <View>
             {expenses.map((expense, index) => (
-              <ExpenseRow
+              <RecordRow
                 key={expense.id}
-                expense={expense}
+                kind="expense"
+                record={expense}
                 today={today}
                 money={money}
                 onPress={(id) => router.push(`/expense/${id}`)}

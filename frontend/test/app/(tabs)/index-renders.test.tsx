@@ -14,16 +14,16 @@ import { finishedSetup, savedExpenses } from '../../helpers/account';
 import { testUser } from '../../helpers/api';
 
 const mockRowRendered = jest.fn();
-jest.mock('@/components/expense-row', () => {
-  const actual = jest.requireActual('@/components/expense-row');
+jest.mock('@/components/record-row', () => {
+  const actual = jest.requireActual('@/components/record-row');
   const { memo } = jest.requireActual('react');
-  const Row = actual.ExpenseRow.type;
+  const Row = actual.RecordRow.type;
   return {
     ...actual,
-    ExpenseRow: memo((props: object) => {
+    RecordRow: memo((props: object) => {
       mockRowRendered();
       return Row(props);
-    }, actual.ExpenseRow.compare),
+    }, actual.RecordRow.compare),
   };
 });
 

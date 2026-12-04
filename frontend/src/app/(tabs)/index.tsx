@@ -11,14 +11,13 @@ import { CardPager } from '@/components/card-pager';
 import { CategorySpending } from '@/components/category-spending';
 import { deleteExpenseWithUndo, deleteIncomeWithUndo } from '@/components/delete-expense';
 import { ExpenseFilters } from '@/components/expense-filters';
-import { ExpenseRow } from '@/components/expense-row';
 import { FloatingToggle } from '@/components/floating-toggle';
-import { IncomeRow } from '@/components/income-row';
 import { ListSwitchProvider, SwitchingRow, useListSwitch } from '@/components/list-switch';
 import { EASE_OUT, useReduceMotion } from '@/components/motion';
 import { PressableScale } from '@/components/pressable-scale';
 import { ProgressChart } from '@/components/progress-chart';
 import { QUICK_ADD_SIZE, QuickAddButton } from '@/components/quick-add-button';
+import { RecordRow } from '@/components/record-row';
 import { ResultCard } from '@/components/result-card';
 
 import { CompactStatusBar } from '@/components/status-card';
@@ -498,8 +497,9 @@ export default function HomeScreen() {
           );
         case 'expense':
           return (
-            <ExpenseRow
-              expense={item.expense}
+            <RecordRow
+              kind="expense"
+              record={item.expense}
               today={today}
               money={money}
               onPress={openExpense}
@@ -510,8 +510,9 @@ export default function HomeScreen() {
           );
         case 'income':
           return (
-            <IncomeRow
-              income={item.income}
+            <RecordRow
+              kind="income"
+              record={item.income}
               today={today}
               money={money}
               onPress={openIncome}
