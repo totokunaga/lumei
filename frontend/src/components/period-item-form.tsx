@@ -5,113 +5,35 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import { z } from 'zod';
 
-import { type Database, database } from '@/db/client';
+import { database } from '@/db/client';
 import { newId } from '@/db/ids';
-import {
-  addFixedExpense,
-  addIncome,
-  type PeriodItemFields,
-  readAccount,
-  type StoredPeriodItem,
-  updateFixedExpense,
-  updateIncome,
-} from '@/db/records';
+import { readAccount, type StoredPeriodItem } from '@/db/records';
 import { localToday } from '@/domain/date';
 import { DEFAULT_ITEM_ICON } from '@/domain/emoji';
 import { amountToText, type CurrencyCode, parseAmount } from '@/domain/money';
 import type { Period } from '@/domain/period';
 import { defaultFirstCharge } from '@/domain/repeat';
 
-import { deleteFixedExpenseWithUndo, deletePlannedIncomeWithUndo } from './delete-expense';
 import { EmojiField } from './emoji-field';
 import { ErrorText } from './error-text';
+import { type ItemDraft, itemDraftSchema, toItemFields } from './item-draft';
+import { PERIOD_ITEM_KINDS, type PeriodItemKind } from './period-item-kinds';
+import { repeatDraft, RepeatFields } from './repeat-fields';
 import { SheetAction, SheetFrame, useSheetClose } from './sheet-frame';
-import {
-  isInvalidRepeat,
-  readRepeat,
-  type RepeatDraft,
-  repeatDraft,
-  repeatDraftSchema,
-  RepeatFields,
-} from './repeat-fields';
 import { TextField } from './text-field';
 
-/**
- * What differs between the kinds of a period's items the sheet edits: its
- * texts, what its repeat counts, and how it is saved and deleted.
- */
-const KINDS = {
-  income: {
-    title: 'plannedIncome.title',
-    editTitle: 'plannedIncome.editTitle',
-    placeholder: 'setup.income.placeholder',
-    invalidAmount: 'plannedIncome.invalidAmount',
-    failed: 'plannedIncome.failed',
-    deleted: 'undo.plannedIncomeDeleted',
-    repeats: 'payments',
-    add: addIncome,
-    update: updateIncome,
-    deleteWithUndo: deletePlannedIncomeWithUndo,
-  },
-  fixedExpense: {
-    title: 'fixedExpense.title',
-    editTitle: 'fixedExpense.editTitle',
-    placeholder: 'setup.fixedExpenses.placeholder',
-    invalidAmount: 'fixedExpense.invalidAmount',
-    failed: 'fixedExpense.failed',
-    deleted: 'undo.fixedExpenseDeleted',
-    repeats: 'charges',
-    add: addFixedExpense,
-    update: updateFixedExpense,
-    deleteWithUndo: deleteFixedExpenseWithUndo,
-  },
-} as const satisfies Record<
-  string,
-  {
-    /** Translation keys, e.g. `plannedIncome.title`. */
-    title: string;
-    editTitle: string;
-    placeholder: string;
-    invalidAmount: string;
-    failed: string;
-    /** What the undo banner says. */
-    deleted: string;
-    repeats: 'payments' | 'charges';
-    add: (db: Database, periodId: string, item: PeriodItemFields, id: string, now: number) => void;
-    update: (db: Database, id: string, item: PeriodItemFields, now: number) => void;
-    deleteWithUndo: (id: string, message: string) => boolean;
-  }
->;
-
-/** A kind of a period's item the sheet edits: planned income or a fixed expense. */
-export type PeriodItemKind = keyof typeof KINDS;
-
-/**
- * The form as typed: the amount and the repeat's N stay text until they are
- * saved, and the icon is `''` while it shows the default 💰.
- */
-interface Values {
+/** The form as typed: an item's draft, and its icon, `''` while it shows the default 💰. */
+interface Values extends ItemDraft {
   icon: string;
-  amount: string;
-  name: string;
-  note: string;
-  repeat: RepeatDraft;
 }
 
 /**
- * Builds the form's validation: an amount the currency allows, where 0 is
- * allowed (BR-EXP-08, BR-INC-04), a name (BR-INC-01, BR-INC-02), and for a
- * repeating item an N from 1 to 99 (BR-INC-07).
+ * Builds the form's validation: the item's draft's (`itemDraftSchema`), and
+ * any icon.
  * @returns A Zod schema for the form's values.
  */
 const formSchema = (currency: CurrencyCode) =>
-  z.object({
-    amount: z.string().refine((text) => parseAmount(text, currency, { allowZero: true }) !== null),
-    name: z.string().refine((text) => text.trim() !== ''),
-    icon: z.string(),
-    note: z.string(),
-    repeat: repeatDraftSchema.refine((draft) => !isInvalidRepeat(draft)),
-  });
+  itemDraftSchema(currency).safeExtend({ icon: z.string() });
 
 /** Props of `PeriodItemForm`. */
 interface PeriodItemFormProps {
@@ -136,7 +58,7 @@ interface PeriodItemFormProps {
 export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
   const { t } = useTranslation();
   const { failed, saveAndClose, deleteAndClose } = useSheetClose();
-  const config = KINDS[kind];
+  const config = PERIOD_ITEM_KINDS[kind];
 
   // Read once, as the sheet opens.
   const { currency, firstCharge } = useMemo(
@@ -172,14 +94,8 @@ export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
   /** Saves the item, with a success haptic, and closes the sheet. */
   const save = (values: Values) => {
     const now = Date.now();
-    const fields = {
-      // Cleared, it shows the default 💰 again.
-      icon: values.icon || null,
-      name: values.name.trim(),
-      amount: parseAmount(values.amount, currency, { allowZero: true })!,
-      note: values.note.trim() || null,
-      repeat: readRepeat(values.repeat),
-    };
+    // Cleared, the icon shows the default 💰 again.
+    const fields = { ...toItemFields(values, currency), icon: values.icon || null };
     saveAndClose(() =>
       item
         ? config.update(database(), item.id, fields, now)
