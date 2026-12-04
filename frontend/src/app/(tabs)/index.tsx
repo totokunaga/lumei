@@ -27,14 +27,10 @@ import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
 import {
   type ListedExpense,
-  readAccount,
   type ListedIncome,
+  readAccount,
   readNeighbourPeriods,
-  readPeriodExpenses,
-  readPeriodExtraIncome,
-  readPeriodItems,
-  readPeriodOn,
-  readPeriodRecords,
+  readPeriodView,
 } from '@/db/records';
 import { useToday } from '@/db/use-today';
 import {
@@ -128,12 +124,12 @@ export default function HomeScreen() {
 
   const data = useMemo(() => {
     const db = database();
-    const period = readPeriodOn(db, day);
-    const records = readPeriodRecords(db, day);
-    const current = period !== null && inPeriod(period, today);
     const account = readAccount(db);
-    const expenses = readPeriodExpenses(db, day);
-    const items = period ? readPeriodItems(db, period.id) : null;
+    const view = readPeriodView(db, day);
+    const period = view?.period ?? null;
+    const records = view?.records ?? null;
+    const current = period !== null && inPeriod(period, today);
+    const expenses = view?.expenses ?? [];
     return {
       currency: account.currency,
       period,
@@ -142,13 +138,13 @@ export default function HomeScreen() {
       records,
       expenses,
       spending: spendingByCategory(expenses),
-      extraIncome: readPeriodExtraIncome(db, day),
+      extraIncome: view?.extraIncome ?? [],
       // Each at its amount for the period, as often as it is paid or charged in it (BR-INC-07, BR-CALC-11).
-      incomes: items
-        ? items.incomes.map((item) => ({ ...item, amount: periodAmount(items.period, item) }))
+      incomes: view
+        ? view.incomes.map((item) => ({ ...item, amount: periodAmount(view.period, item) }))
         : [],
-      fixedExpenses: items
-        ? items.fixedExpenses.map((item) => ({ ...item, amount: periodAmount(items.period, item) }))
+      fixedExpenses: view
+        ? view.fixedExpenses.map((item) => ({ ...item, amount: periodAmount(view.period, item) }))
         : [],
       status: records && current ? todayStatus(records, today) : null,
       week: records && current ? weekStatus(records, today) : null,

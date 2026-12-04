@@ -241,7 +241,7 @@ describe('HomeScreen', () => {
     expectShown('Spent today', '¥1,200');
   });
 
-  it('reads the period’s records again in 18 SQL statements after a write (BR-DSH-04)', async () => {
+  it('reads the period’s records again in 9 SQL statements after a write (BR-DSH-04)', async () => {
     await finishedSetup();
     await savedExpenses([{ amount: 1_000, date: '2026-11-10' }]);
     await openUserDatabase(testUser.id);
@@ -249,7 +249,7 @@ describe('HomeScreen', () => {
 
     const statements = await countStatements(() => act(() => notifyChange('sync')));
 
-    expect(statements).toBe(18);
+    expect(statements).toBe(9);
   });
 
   it('lists the period’s expenses, newest first (BR-DSH-06)', async () => {

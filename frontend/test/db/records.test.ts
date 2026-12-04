@@ -28,11 +28,10 @@ import {
   readManagedCategory,
   readNeighbourPeriods,
   readFirstPeriodStart,
-  readPeriodExpenses,
-  readPeriodExtraIncome,
   readPeriodItems,
   readPeriodOn,
   readPeriodRecords,
+  readPeriodView,
   readSettings,
   saveSavingTarget,
   restoreExpense,
@@ -75,6 +74,13 @@ const choices: SetupChoices = {
   fixedExpenses: [{ name: 'House Rent', amount: 120_000, note: null, repeat: null }],
   savingTarget: 100_000,
 };
+
+/** Lists the expenses of the period containing a date, as home shows them; none outside every period. */
+const periodExpenses = (db: Database, date: string) => readPeriodView(db, date)?.expenses ?? [];
+
+/** Lists the extra income of the period containing a date, as home shows it; none outside every period. */
+const periodExtraIncome = (db: Database, date: string) =>
+  readPeriodView(db, date)?.extraIncome ?? [];
 
 /** Saves a finished setup for user-1 on Oct 29, 2026, as the setup screens do. */
 const saveFinishedSetup = async (overrides: Partial<SetupChoices> = {}) => {
@@ -344,7 +350,7 @@ describe('ensureCurrentPeriod (BR-PER-03)', () => {
   });
 });
 
-describe('readPeriodExpenses (BR-DSH-06)', () => {
+describe('readPeriodView expenses (BR-DSH-06)', () => {
   it('returns the period’s expenses with their category, newest first', async () => {
     const db = await saveFinishedSetup();
     spend(db, '2026-10-24', 9_999);
@@ -358,7 +364,7 @@ describe('readPeriodExpenses (BR-DSH-06)', () => {
     // An archived category still shows on its expenses (BR-CAT-03).
     db.update(categories).set({ archivedAt: 3_000 }).run();
 
-    const listed = readPeriodExpenses(db, '2026-10-29');
+    const listed = periodExpenses(db, '2026-10-29');
 
     expect(listed.map((e) => e.id)).toEqual([big, sameMoment, first]);
     expect(listed[0]).toEqual({
@@ -388,13 +394,24 @@ describe('readPeriodExpenses (BR-DSH-06)', () => {
     const id = spend(db, '2026-10-28', 500);
     db.update(expenses).set({ pending, syncError }).where(eq(expenses.id, id)).run();
 
-    expect(readPeriodExpenses(db, '2026-10-29')).toMatchObject([{ id, sync }]);
+    expect(periodExpenses(db, '2026-10-29')).toMatchObject([{ id, sync }]);
   });
 
   it('returns nothing when no period contains the date', async () => {
     const db = await saveFinishedSetup();
 
-    expect(readPeriodExpenses(db, '2027-01-01')).toEqual([]);
+    expect(periodExpenses(db, '2027-01-01')).toEqual([]);
+  });
+
+  it('counts an expense whose category hasn’t synced to the device yet, without listing it', async () => {
+    const db = await saveFinishedSetup();
+    const id = spend(db, '2026-10-28', 500);
+    db.update(expenses).set({ categoryId: 'not-pulled-yet' }).where(eq(expenses.id, id)).run();
+
+    expect(periodExpenses(db, '2026-10-29')).toEqual([]);
+    expect(readPeriodRecords(db, '2026-10-29')?.expenses).toEqual([
+      { amount: 500, date: '2026-10-28', isBigPurchase: false },
+    ]);
   });
 });
 
@@ -1048,8 +1065,8 @@ describe('updateExpense (BR-EXP-03, BR-EXP-05 to BR-EXP-07)', () => {
     updateExpense(db, id, { ...expense, spentAt: new Date(2026, 9, 30, 9).getTime() }, 3_000);
 
     expect(readExpense(db, id)?.date).toBe('2026-10-30');
-    expect(readPeriodExpenses(db, '2026-11-26')).toEqual([]);
-    expect(readPeriodExpenses(db, '2026-10-29').map((e) => e.id)).toEqual([id]);
+    expect(periodExpenses(db, '2026-11-26')).toEqual([]);
+    expect(periodExpenses(db, '2026-10-29').map((e) => e.id)).toEqual([id]);
   });
 
   it('keeps the date when the time didn’t change, whatever the time zone now', async () => {
@@ -1074,7 +1091,7 @@ describe('deleteExpense and restoreExpense (BR-EXP-06)', () => {
 
     expect(deleted).toMatchObject({ id, amount: 1_000 });
     expect(readExpense(db, id)).toBeNull();
-    expect(readPeriodExpenses(db, '2026-10-29')).toEqual([]);
+    expect(periodExpenses(db, '2026-10-29')).toEqual([]);
     expect(db.select().from(expenses).get()).toMatchObject({
       deletedAt: 3_000,
       pending: true,
@@ -1090,7 +1107,7 @@ describe('deleteExpense and restoreExpense (BR-EXP-06)', () => {
 
     restoreExpense(db, deleted, 'restored', 4_000);
 
-    expect(readPeriodExpenses(db, '2026-10-29')).toMatchObject([{ id: 'restored', amount: 1_000 }]);
+    expect(periodExpenses(db, '2026-10-29')).toMatchObject([{ id: 'restored', amount: 1_000 }]);
     expect(readExpense(db, 'restored')).toMatchObject({
       date: '2026-10-28',
       spentAt: deleted.spentAt,
@@ -1154,7 +1171,7 @@ describe('extra income (BR-INC-06)', () => {
       pending: true,
       localRev: 1,
     });
-    expect(readPeriodExtraIncome(db, '2026-10-29')).toEqual([
+    expect(periodExtraIncome(db, '2026-10-29')).toEqual([
       expect.objectContaining({ id: dinner, amount: 3_000, description: null, sync: 'pending' }),
       expect.objectContaining({ id: bonus, amount: 50_000, description: 'Bonus' }),
     ]);
@@ -1162,7 +1179,7 @@ describe('extra income (BR-INC-06)', () => {
       { amount: 50_000, date: '2026-10-27' },
       { amount: 3_000, date: '2026-10-28' },
     ]);
-    expect(readPeriodExtraIncome(db, '2027-06-01')).toEqual([]);
+    expect(periodExtraIncome(db, '2027-06-01')).toEqual([]);
   });
 
   it('edits it, moving it to the period of a new date', async () => {
@@ -1183,7 +1200,7 @@ describe('extra income (BR-INC-06)', () => {
       description: 'Refund',
       localRev: 2,
     });
-    expect(readPeriodExtraIncome(db, '2026-11-26')).toEqual([]);
+    expect(periodExtraIncome(db, '2026-11-26')).toEqual([]);
   });
 
   it('deletes it, and undoing saves it again under a new ID', async () => {
@@ -1191,11 +1208,11 @@ describe('extra income (BR-INC-06)', () => {
     const id = receive(db, '2026-10-28', 3_000, 'Dinner');
 
     const deleted = deleteExtraIncome(db, id, 3_000)!;
-    expect(readPeriodExtraIncome(db, '2026-10-29')).toEqual([]);
+    expect(periodExtraIncome(db, '2026-10-29')).toEqual([]);
     expect(deleteExtraIncome(db, id, 3_500)).toBeNull();
     restoreExtraIncome(db, deleted, 'restored', 4_000);
 
-    expect(readPeriodExtraIncome(db, '2026-10-29')).toMatchObject([
+    expect(periodExtraIncome(db, '2026-10-29')).toMatchObject([
       { id: 'restored', amount: 3_000, description: 'Dinner' },
     ]);
   });

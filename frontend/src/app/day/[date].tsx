@@ -13,7 +13,7 @@ import { riseIn } from '@/components/motion';
 import { PressableScale } from '@/components/pressable-scale';
 import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
-import { readAccount, readPeriodExpenses, readPeriodRecords } from '@/db/records';
+import { readAccount, readExpensesIn, readPeriodRecords } from '@/db/records';
 import { useToday } from '@/db/use-today';
 import { progressChart } from '@/domain/calculations';
 import type { IsoDate } from '@/domain/date';
@@ -53,7 +53,8 @@ export default function DayScreen() {
     return {
       currency: account.currency,
       day: chart?.days.find((day) => day.date === date) ?? null,
-      expenses: readPeriodExpenses(db, date).filter((expense) => expense.date === date),
+      // None outside every period, as there are no numbers there either.
+      expenses: records ? readExpensesIn(db, { start: date, end: date }) : [],
     };
     // `version` changes with every write, so the records are read again then.
     // eslint-disable-next-line react-hooks/exhaustive-deps

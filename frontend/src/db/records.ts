@@ -21,13 +21,7 @@ import { addDays, type IsoDate } from '@/domain/date';
 import { expenseDate } from '@/domain/expense';
 import type { CurrencyCode, Minor } from '@/domain/money';
 import type { Period, StartDay } from '@/domain/period';
-import {
-  parseRepeat,
-  type PlannedAmount,
-  type Repeat,
-  type RepeatColumns,
-  repeatColumns,
-} from '@/domain/repeat';
+import { parseRepeat, type Repeat, type RepeatColumns, repeatColumns } from '@/domain/repeat';
 import { nextPeriods, type PeriodRows } from '@/domain/rollover';
 import type { SetupRecords } from '@/domain/setup';
 import { type GapChoice, startDayChange } from '@/domain/start-day';
@@ -213,58 +207,6 @@ export const readAccount = (db: Database): Account => {
   };
 };
 
-/**
- * Reads the records of the period containing a date, which the calculations
- * need (BR-CALC). Deleted rows are left out, and a period without a saving
- * target counts it as 0.
- * @returns The period's records, with no expenses yet, or null if no period contains the date.
- */
-export const readPeriodRecords = (db: Database, date: string): PeriodRecords | null => {
-  const period = readPeriodOn(db, date);
-  if (!period) {
-    return null;
-  }
-  /** Reads the period's items in a table, with their repeats (BR-CALC-11). */
-  const planned = (table: PeriodItemTable): PlannedAmount[] =>
-    db
-      .select({
-        amount: table.amount,
-        repeatEvery: table.repeatEvery,
-        repeatUnit: table.repeatUnit,
-        repeatFrom: table.repeatFrom,
-      })
-      .from(table)
-      .where(itemsOf(table, period.id))
-      .all()
-      .map(withRepeat);
-  const target = db
-    .select({ amount: savingTargets.amount })
-    .from(savingTargets)
-    .where(and(eq(savingTargets.periodId, period.id), isNull(savingTargets.deletedAt)))
-    .get();
-
-  return {
-    period: { start: period.start, end: period.end },
-    income: planned(incomes),
-    fixedExpenses: planned(fixedExpenses),
-    savingTarget: target?.amount ?? 0,
-    expenses: db
-      .select({
-        amount: expenses.amount,
-        date: expenses.date,
-        isBigPurchase: expenses.isBigPurchase,
-      })
-      .from(expenses)
-      .where(datedIn(expenses, period))
-      .all(),
-    extraIncome: db
-      .select({ amount: extraIncomes.amount, date: extraIncomes.date })
-      .from(extraIncomes)
-      .where(datedIn(extraIncomes, period))
-      .all(),
-  };
-};
-
 /** An expense as the home screen lists it, with its category (BR-DSH-06). */
 export interface ListedExpense {
   id: string;
@@ -306,43 +248,51 @@ const datedIn = (table: DatedTable, range: Period) =>
   and(gte(table.date, range.start), lte(table.date, range.end), isNull(table.deletedAt));
 
 /**
- * Reads the expenses of the period containing a date, newest first by when
- * each happened, for the home screen's list (BR-DSH-06). Expenses whose
- * category was archived still show it (BR-CAT-03). Deleted expenses are left
- * out.
- * @returns The expenses, the latest first; empty if no period contains the date.
+ * Reads the expenses dated in a range, newest first by when each happened,
+ * deleted ones left out. Each has its category's name and emoji, null if the
+ * device doesn't have the category yet, e.g. before a sync brings it.
+ * @returns The rows, the latest first.
  */
-export const readPeriodExpenses = (db: Database, date: IsoDate): ListedExpense[] => {
-  const period = readPeriodOn(db, date);
-  if (!period) {
-    return [];
-  }
-  return (
-    db
-      .select({
-        id: expenses.id,
-        amount: expenses.amount,
-        date: expenses.date,
-        spentAt: expenses.spentAt,
-        isBigPurchase: expenses.isBigPurchase,
-        categoryId: expenses.categoryId,
-        categoryName: categories.name,
-        categoryEmoji: categories.emoji,
-        pending: expenses.pending,
-        syncError: expenses.syncError,
-      })
-      .from(expenses)
-      .innerJoin(categories, eq(categories.id, expenses.categoryId))
-      .where(datedIn(expenses, period))
-      // IDs are UUIDv7s, so two expenses at the same moment list the later-recorded first.
-      .orderBy(desc(expenses.spentAt), desc(expenses.id))
-      .all()
-      .map(({ pending, syncError, ...expense }) => ({
-        ...expense,
-        sync: syncStateOf({ pending, syncError }),
-      }))
+const readExpenseRows = (db: Database, range: Period) =>
+  db
+    .select({
+      id: expenses.id,
+      amount: expenses.amount,
+      date: expenses.date,
+      spentAt: expenses.spentAt,
+      isBigPurchase: expenses.isBigPurchase,
+      categoryId: expenses.categoryId,
+      categoryName: categories.name,
+      categoryEmoji: categories.emoji,
+      pending: expenses.pending,
+      syncError: expenses.syncError,
+    })
+    .from(expenses)
+    .leftJoin(categories, eq(categories.id, expenses.categoryId))
+    .where(datedIn(expenses, range))
+    // IDs are UUIDv7s, so two expenses at the same moment list the later-recorded first.
+    .orderBy(desc(expenses.spentAt), desc(expenses.id))
+    .all();
+
+/**
+ * Keeps the expenses a list shows: those whose category the device has.
+ * Expenses whose category was archived still show it (BR-CAT-03).
+ * @returns Them, in the same order.
+ */
+const listedExpenses = (rows: ReturnType<typeof readExpenseRows>): ListedExpense[] =>
+  rows.flatMap(({ categoryName, categoryEmoji, pending, syncError, ...expense }) =>
+    categoryName === null || categoryEmoji === null
+      ? []
+      : [{ ...expense, categoryName, categoryEmoji, sync: syncStateOf({ pending, syncError }) }],
   );
-};
+
+/**
+ * Reads the expenses dated in a range, e.g. one day's, newest first by when
+ * each happened (BR-DSH-06). Deleted ones are left out.
+ * @returns The expenses, the latest first.
+ */
+export const readExpensesIn = (db: Database, range: Period): ListedExpense[] =>
+  listedExpenses(readExpenseRows(db, range));
 
 /** A category as offered when recording an expense. */
 export type Category = Pick<typeof categories.$inferSelect, 'id' | 'name' | 'emoji'>;
@@ -597,27 +547,87 @@ export const readPeriod = (db: Database, periodId: string): (Period & { id: stri
     .get() ?? null;
 
 /**
+ * Reads a period's income, fixed expenses, and saving target, each list in
+ * the user's order. Deleted items are left out.
+ * @returns The items, with the period.
+ */
+const readItemsOf = (db: Database, period: Period & { id: string }): PeriodItems => ({
+  period,
+  incomes: plannedIncome.list(db, period.id),
+  fixedExpenses: fixedExpenseItems.list(db, period.id),
+  savingTarget:
+    db
+      .select({ amount: savingTargets.amount })
+      .from(savingTargets)
+      .where(and(eq(savingTargets.periodId, period.id), isNull(savingTargets.deletedAt)))
+      .get()?.amount ?? 0,
+});
+
+/**
  * Reads a period with its income, fixed expenses, and saving target, each
  * list in the user's order. Deleted items are left out.
  * @returns The items, or null if there is no such period.
  */
 export const readPeriodItems = (db: Database, periodId: string): PeriodItems | null => {
   const period = readPeriod(db, periodId);
+  return period && readItemsOf(db, period);
+};
+
+/**
+ * A period as the home screen shows it: its items, its expenses and extra
+ * income, and the records the calculations need, each table read once.
+ */
+export interface PeriodView extends PeriodItems {
+  /** What the calculations need (BR-CALC), every expense included. */
+  records: PeriodRecords;
+  /** Its expenses with their category, the latest first (BR-DSH-06). */
+  expenses: ListedExpense[];
+  /** Its extra income, the latest first (BR-INC-06, BR-DSH-06). */
+  extraIncome: ListedIncome[];
+}
+
+/**
+ * Reads the period containing a date with everything the home screen shows
+ * of it. Deleted rows are left out, and a period without a saving target
+ * counts it as 0.
+ * @returns The period's view, or null if no period contains the date.
+ */
+export const readPeriodView = (db: Database, date: IsoDate): PeriodView | null => {
+  const period = readPeriodOn(db, date);
   if (!period) {
     return null;
   }
+  const items = readItemsOf(db, period);
+  const expenseRows = readExpenseRows(db, period);
+  const extraIncome = readExtraIncomeIn(db, period);
   return {
-    period,
-    incomes: plannedIncome.list(db, periodId),
-    fixedExpenses: fixedExpenseItems.list(db, periodId),
-    savingTarget:
-      db
-        .select({ amount: savingTargets.amount })
-        .from(savingTargets)
-        .where(and(eq(savingTargets.periodId, periodId), isNull(savingTargets.deletedAt)))
-        .get()?.amount ?? 0,
+    ...items,
+    records: {
+      period: { start: period.start, end: period.end },
+      // Each counted as often as it is paid or charged in the period (BR-CALC-11).
+      income: items.incomes.map(({ amount, repeat }) => ({ amount, repeat })),
+      fixedExpenses: items.fixedExpenses.map(({ amount, repeat }) => ({ amount, repeat })),
+      savingTarget: items.savingTarget,
+      // Oldest first, as they happened. An expense whose category the device
+      // doesn't have yet still counts.
+      expenses: expenseRows
+        .map(({ amount, date, isBigPurchase }) => ({ amount, date, isBigPurchase }))
+        .reverse(),
+      extraIncome: extraIncome.map(({ amount, date }) => ({ amount, date })).reverse(),
+    },
+    expenses: listedExpenses(expenseRows),
+    extraIncome,
   };
 };
+
+/**
+ * Reads the records of the period containing a date, which the calculations
+ * need (BR-CALC). Deleted rows are left out, and a period without a saving
+ * target counts it as 0.
+ * @returns The period's records, or null if no period contains the date.
+ */
+export const readPeriodRecords = (db: Database, date: IsoDate): PeriodRecords | null =>
+  readPeriodView(db, date)?.records ?? null;
 
 /** A table of a period's items, each in its place in the period's list (BR-INC-05). */
 type PeriodItemTable = typeof incomes | typeof fixedExpenses;
@@ -995,37 +1005,30 @@ export interface ListedIncome {
 }
 
 /**
- * Reads the extra income of the period containing a date, newest first by
- * when each arrived (BR-DSH-06). Deleted ones are left out.
- * @returns The income, the latest first; empty if no period contains the date.
+ * Reads the extra income dated in a range, newest first by when each arrived
+ * (BR-DSH-06). Deleted ones are left out.
+ * @returns The income, the latest first.
  */
-export const readPeriodExtraIncome = (db: Database, date: IsoDate): ListedIncome[] => {
-  const period = readPeriodOn(db, date);
-  if (!period) {
-    return [];
-  }
-  return (
-    db
-      .select({
-        id: extraIncomes.id,
-        amount: extraIncomes.amount,
-        date: extraIncomes.date,
-        receivedAt: extraIncomes.receivedAt,
-        description: extraIncomes.description,
-        pending: extraIncomes.pending,
-        syncError: extraIncomes.syncError,
-      })
-      .from(extraIncomes)
-      .where(datedIn(extraIncomes, period))
-      // IDs are UUIDv7s, so two incomes at the same moment list the later-recorded first.
-      .orderBy(desc(extraIncomes.receivedAt), desc(extraIncomes.id))
-      .all()
-      .map(({ pending, syncError, ...income }) => ({
-        ...income,
-        sync: syncStateOf({ pending, syncError }),
-      }))
-  );
-};
+const readExtraIncomeIn = (db: Database, range: Period): ListedIncome[] =>
+  db
+    .select({
+      id: extraIncomes.id,
+      amount: extraIncomes.amount,
+      date: extraIncomes.date,
+      receivedAt: extraIncomes.receivedAt,
+      description: extraIncomes.description,
+      pending: extraIncomes.pending,
+      syncError: extraIncomes.syncError,
+    })
+    .from(extraIncomes)
+    .where(datedIn(extraIncomes, range))
+    // IDs are UUIDv7s, so two incomes at the same moment list the later-recorded first.
+    .orderBy(desc(extraIncomes.receivedAt), desc(extraIncomes.id))
+    .all()
+    .map(({ pending, syncError, ...income }) => ({
+      ...income,
+      sync: syncStateOf({ pending, syncError }),
+    }));
 
 /** What the user enters to record extra income (BR-INC-06). */
 export interface NewExtraIncome {
