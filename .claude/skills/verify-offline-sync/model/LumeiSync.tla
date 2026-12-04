@@ -5,7 +5,7 @@
 (* .claude/skills/verify-offline-sync/SKILL.md for what each part mirrors. *)
 (*                                                                         *)
 (* One indivisible step here is one indivisible step in the code:          *)
-(*  - each user write is one SQLite write (frontend/src/db/records.ts);    *)
+(*  - each user write is one SQLite write (frontend/src/db/records/);      *)
 (*  - a push is applied in one Postgres transaction that holds the user's  *)
 (*    change counter (SyncRepository.Apply, SyncUsecase.Push);             *)
 (*  - the push's answer reaches the device later, or is lost (engine.ts    *)
@@ -86,7 +86,7 @@ Wins(in, st) ==
     ELSE in.ver > st.ver
 
 (***************************************************************************)
-(* User writes (frontend/src/db/records.ts). Each sets updated_at, marks   *)
+(* User writes (frontend/src/db/records/). Each sets updated_at, marks     *)
 (* the row pending, and bumps local_rev (`created`, `changed`).            *)
 (***************************************************************************)
 Write(d, r, row, newRev) ==

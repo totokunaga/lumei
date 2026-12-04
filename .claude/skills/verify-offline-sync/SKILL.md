@@ -105,4 +105,4 @@ It breaks with the code as it is. It isn't fixed here; the user decides. (F1, a 
 
 ## Last confirmed
 
-The model was confirmed against commit `cbd688f` on 2026-12-04, after the push started reading and writing its rows a table at a time. The authority for what was confirmed is `scripts/coverage.lock`: a hash of each function in `scripts/coverage.txt`. When you confirm the model against newer code, run `--update-lock` and replace this paragraph with the commit you confirmed it at.
+The model was confirmed against commit `dbf98d0` on 2026-12-04, after the push started reading and writing its rows a table at a time, and the app's writes moved to `write` in `frontend/src/db/records/write.ts`. The authority for what was confirmed is `scripts/coverage.lock`: a hash of each function in `scripts/coverage.txt`. When you confirm the model against newer code, run `--update-lock` and replace this paragraph with the commit you confirmed it at.
