@@ -38,17 +38,6 @@ var (
 	// email address as verified. The API rejects such sign-ins, so every
 	// account has a verified email to match on (BR-ACC-07).
 	ErrEmailNotVerified = errors.New("email address not verified by the provider")
-	// ErrUnauthenticated is returned for a request without a valid session.
-	ErrUnauthenticated = errors.New("not signed in")
-	// ErrNotFound is returned by repositories when no row matches.
-	ErrNotFound = errors.New("not found")
-	// ErrConflict is returned by repositories when a write breaks a unique
-	// constraint, e.g. a concurrent sign-in created the same user first.
-	ErrConflict = errors.New("conflicting write")
-	// ErrAccountGone is returned by repositories when a write refers to a user
-	// that no longer exists. The account was deleted (BR-ACC-05), but an access
-	// token issued before the deletion still works.
-	ErrAccountGone = errors.New("the account no longer exists")
 )
 
 // User is a Lumei account.
@@ -92,12 +81,6 @@ type StoredSession struct {
 	// RotatedAt is when the refresh token was last replaced. It is zero if the
 	// token was never replaced.
 	RotatedAt time.Time
-}
-
-// Principal is the signed-in user that a request's access token names.
-type Principal struct {
-	User      User
-	SessionID uuid.UUID
 }
 
 // AccessClaims holds the claims an access token carries about its bearer.
@@ -453,21 +436,6 @@ func (a *AuthUsecase) SignOut(ctx context.Context) error {
 		return fmt.Errorf("failed to delete the session: %w", err)
 	}
 	return nil
-}
-
-type principalKey struct{}
-
-// WithPrincipal returns a copy of ctx carrying the request's principal.
-func WithPrincipal(ctx context.Context, principal Principal) context.Context {
-	return context.WithValue(ctx, principalKey{}, principal)
-}
-
-// PrincipalFrom returns the principal of an authenticated request. Every
-// use case acting on a user's data reads the user from here, never from the
-// request, so a user can only reach their own data (BR-ACC-02).
-func PrincipalFrom(ctx context.Context) (Principal, bool) {
-	principal, ok := ctx.Value(principalKey{}).(Principal)
-	return principal, ok
 }
 
 // normalizeEmail lower-cases an email address, so the same address in a
