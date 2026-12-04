@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, useColorScheme, View } from 'react-native';
 import Animated, {
@@ -83,6 +83,8 @@ export interface StatusCardProps {
   use: AllowanceUse;
   /** Formats an amount in the account currency, e.g. 4865 as "¥4,865". */
   money: (amount: Minor) => string;
+  /** Whether the card is in view, which its ring's pulse follows (see `DailyRing`). */
+  active: boolean;
 }
 
 /**
@@ -102,6 +104,7 @@ export function StatusCard({
   labels,
   use,
   money,
+  active,
 }: StatusCardProps) {
   const { t } = useTranslation();
   const dark = useColorScheme() === 'dark';
@@ -145,7 +148,13 @@ export function StatusCard({
         </View>
         {/* The ring at the top right, where it sat under the old chevron, so the cards keep their look. */}
         <View className="-mr-3 mt-3">
-          <DailyRing spent={spent} allowance={allowance} money={money} labels={labels} />
+          <DailyRing
+            spent={spent}
+            allowance={allowance}
+            money={money}
+            labels={labels}
+            active={active}
+          />
         </View>
       </View>
     </Animated.View>
@@ -153,13 +162,44 @@ export function StatusCard({
 }
 
 /**
- * Renders a status card as the thin bar that floats at the top of the home
- * screen once the cards have scrolled away (BR-DSH-08): the card's title,
- * e.g. "Today", at its top left, the hero number in its band's color,
- * centered in the bar, and the ring, small, at its right end, on Liquid Glass or its solid
- * fallback, tinted a light tone of the band's color, as the card is. The hero
- * counts to its new value, and both read to screen readers as they do on the
- * card (BR-NFR-07). Tapping it calls `onPress`, e.g. to scroll up to the cards.
+ * Renders the thin bar that floats at the top of the home screen once the
+ * cards have scrolled away (BR-DSH-08): one pill of Liquid Glass, or its solid
+ * fallback, tinted a light tone of the band of the card in view, as the card
+ * is, around `children`, the pager of `CompactStatusCard`s. It is one glass
+ * surface however many cards it swipes between. Tapping it calls `onPress`,
+ * e.g. to scroll up to the cards.
+ */
+export function CompactStatusBar({
+  use,
+  onPress,
+  children,
+}: {
+  /** The band of the card in view. */
+  use: AllowanceUse;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    // Not one element for screen readers: each card's hero, as a button, and its ring read on their own.
+    <PressableScale accessible={false} onPress={onPress}>
+      <GlassSurface
+        tintColor={BAR[use].tint}
+        fallbackClassName={`border ${BAR[use].fallback}`}
+        style={{ borderRadius: 999 }}
+      >
+        {children}
+      </GlassSurface>
+    </PressableScale>
+  );
+}
+
+/**
+ * Renders a status card as a page of the floating bar (`CompactStatusBar`,
+ * BR-DSH-08): the card's title, e.g. "Today", at its top left, the hero
+ * number in its band's color, centered in the bar, and the ring, small, at
+ * its right end. The hero counts to its new value, and both read to screen
+ * readers as they do on the card (BR-NFR-07); the hero says that tapping
+ * goes back to the cards.
  */
 export function CompactStatusCard({
   hero,
@@ -169,56 +209,48 @@ export function CompactStatusCard({
   labels,
   use,
   money,
+  active,
   title,
-  onPress,
-}: StatusCardProps & { title: string; onPress: () => void }) {
+}: StatusCardProps & { title: string }) {
   const { t } = useTranslation();
   return (
-    // Not one element for screen readers: the hero, as a button, and the ring each read on their own.
-    <PressableScale accessible={false} onPress={onPress}>
-      <GlassSurface
-        tintColor={BAR[use].tint}
-        fallbackClassName={`border ${BAR[use].fallback}`}
-        style={{ borderRadius: 999 }}
+    <View className="flex-row items-center gap-1 p-1">
+      {/* The title at the top left; as wide as the ring's side, so the amount sits in the middle. */}
+      <View className="w-24 self-stretch pl-4 pt-1">
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          className="text-sm font-semibold text-gray-600 dark:text-gray-300"
+        >
+          {title}
+        </Text>
+      </View>
+      <View
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={t('home.labelled', { label: hero.label, value: money(hero.value) })}
+        accessibilityHint={t('home.backToCardsHint')}
+        className="flex-1 items-center"
       >
-        <View className="flex-row items-center gap-1 p-1">
-          {/* The title at the top left; as wide as the ring's side, so the amount sits in the middle. */}
-          <View className="w-24 self-stretch pl-4 pt-1">
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              className="text-sm font-semibold text-gray-600 dark:text-gray-300"
-            >
-              {title}
-            </Text>
-          </View>
-          <View
-            accessible
-            accessibilityRole="button"
-            accessibilityLabel={t('home.labelled', { label: hero.label, value: money(hero.value) })}
-            accessibilityHint={t('home.backToCardsHint')}
-            className="flex-1 items-center"
-          >
-            <CountingText
-              key={heroKey}
-              value={hero.value}
-              format={money}
-              adjustsFontSizeToFit
-              numberOfLines={1}
-              className={`text-center text-2xl font-bold ${ACCENT[use]}`}
-            />
-          </View>
-          <View className="w-24 items-end">
-            <DailyRing
-              spent={spent}
-              allowance={allowance}
-              money={money}
-              labels={labels}
-              size="small"
-            />
-          </View>
-        </View>
-      </GlassSurface>
-    </PressableScale>
+        <CountingText
+          key={heroKey}
+          value={hero.value}
+          format={money}
+          adjustsFontSizeToFit
+          numberOfLines={1}
+          className={`text-center text-2xl font-bold ${ACCENT[use]}`}
+        />
+      </View>
+      <View className="w-24 items-end">
+        <DailyRing
+          spent={spent}
+          allowance={allowance}
+          money={money}
+          labels={labels}
+          size="small"
+          active={active}
+        />
+      </View>
+    </View>
   );
 }

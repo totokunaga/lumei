@@ -184,11 +184,13 @@ function EditingUnderline({ focused, invalid }: { focused: boolean; invalid: boo
     progress.set(withTiming(focused ? 1 : 0, UNDERLINE_TIMING));
   }, [focused, progress]);
 
-  const lineStyle = useAnimatedStyle(() => ({ width: `${progress.get() * 100}%` }));
+  // Scaled rather than resized, so it doesn't lay the row out again every frame.
+  const lineStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: progress.get() }] }));
 
   return (
     <View style={styles.underline}>
       <Animated.View
+        testID="editing-underline"
         style={[styles.line, lineStyle]}
         className={invalid ? 'bg-red-500' : 'bg-gray-500'}
       />
@@ -215,5 +217,6 @@ const styles = StyleSheet.create({
     opacity: 0,
   },
   underline: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 2 },
-  line: { height: '100%' },
+  // Full width, scaled from its left end.
+  line: { width: '100%', height: '100%', transformOrigin: 'left' },
 });

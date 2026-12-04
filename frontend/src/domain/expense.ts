@@ -2,7 +2,13 @@
 // changes today's status.
 import type { TFunction } from 'i18next';
 
-import type { TodayStatus } from './calculations';
+import {
+  type PeriodRecords,
+  type PeriodSummary,
+  todayStatus,
+  type TodayStatus,
+  type WeekStatus,
+} from './calculations';
 import { addDays, type IsoDate, localToday } from './date';
 import { Fraction } from './fraction';
 import type { Minor } from './money';
@@ -44,6 +50,16 @@ export const clampSpentAt = (chosen: number, now: number, earliest: IsoDate): nu
  */
 export const isOverToday = (status: TodayStatus): boolean =>
   status.periodOverspend > 0 || (status.remainingToday ?? 0) < 0;
+
+/**
+ * Checks whether a period's records leave today over its allowance
+ * (`isOverToday`), e.g. once an expense is saved, which then gets the gentler
+ * haptic (BR-DSH-02).
+ * @param records The records of the period containing today; null without one.
+ * @returns True if today is over; false without a period.
+ */
+export const leavesTodayOver = (records: PeriodRecords | null, today: IsoDate): boolean =>
+  records !== null && isOverToday(todayStatus(records, today));
 
 /**
  * Describes when an expense happened, for the home screen's list
@@ -190,6 +206,26 @@ export const limitUse = (spent: number, limit: number): LimitUse => {
  */
 export const todayUse = (status: TodayStatus): AllowanceUse =>
   isOverToday(status) ? 'critical' : allowanceUse(status.spentToday, status.allowance);
+
+/**
+ * Works out the band that colors this week's card (BR-DSH-07): `allowanceUse`
+ * of the week's spending against the weekly allowance, and `critical` over
+ * it or while the period is overspent.
+ * @returns The band.
+ */
+export const weekUse = (status: WeekStatus): AllowanceUse =>
+  status.periodOverspend > 0 || (status.remaining ?? 0) < 0
+    ? 'critical'
+    : allowanceUse(status.spent, status.allowance);
+
+/**
+ * Works out the band that colors the period's card (BR-DSH-07):
+ * `allowanceUse` of the spending to date against the spending budget, and
+ * `critical` once the budget left is below 0 (BR-DSH-02).
+ * @returns The band.
+ */
+export const periodUse = (summary: PeriodSummary): AllowanceUse =>
+  summary.budgetLeft < 0 ? 'critical' : allowanceUse(summary.spentToDate, summary.budget);
 
 /**
  * Checks whether a chart day's spending carries a share of big purchases

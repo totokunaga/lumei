@@ -5,7 +5,7 @@ import Animated, { FadeOut, ReduceMotion } from 'react-native-reanimated';
 import { z } from 'zod';
 
 import { dateParts, type IsoDate, localToday } from '@/domain/date';
-import { type CurrencyCode, formatMoney, type Minor } from '@/domain/money';
+import { type CurrencyCode, type Minor } from '@/domain/money';
 import type { Period } from '@/domain/period';
 import {
   chargesIn,
@@ -14,6 +14,7 @@ import {
   REPEAT_UNITS,
   type RepeatUnit,
 } from '@/domain/repeat';
+import { useMoney } from '@/lib/use-money';
 
 import { DateTimeField } from './date-time-field';
 import { riseIn } from './motion';
@@ -123,7 +124,8 @@ export function RepeatFields({
   invalid,
   accessibilityHint,
 }: RepeatFieldsProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const money = useMoney(currency);
   const texts = COUNTED[counts];
   const repeat = readRepeat(value);
   const charges = repeat && chargesIn(period, repeat);
@@ -187,7 +189,7 @@ export function RepeatFields({
                 ? t(texts.none)
                 : t('setup.items.repeat.charges', {
                     count: charges,
-                    amount: formatMoney(amount * charges, currency, i18n.language),
+                    amount: money(amount * charges),
                   })}
             </Text>
           )}

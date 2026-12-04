@@ -1,9 +1,12 @@
 import {
+  ALL_EXPENSES,
+  type ChosenFilter,
   type ExpenseFilter,
   filterExpenses,
   type FilterChip,
   formatShare,
   isChipSelected,
+  reconcileFilter,
   toggleChip,
   spendingByCategory,
 } from '@/domain/spending';
@@ -122,6 +125,70 @@ describe('expense filter chips (BR-EXP-10)', () => {
     { name: 'big purchases when chosen', filter: big, chip: { kind: 'bigPurchases' }, selected: true },
   ])('isChipSelected is $selected for $name', ({ filter, chip, selected }) => {
     expect(isChipSelected(filter, chip)).toBe(selected);
+  });
+});
+
+describe('reconcileFilter (BR-EXP-10)', () => {
+  const expenses = [expense('1', 'food', 2_000), expense('2', 'shop', 1_000, true)];
+  const spending = spendingByCategory(expenses);
+  const foodAndShop: ExpenseFilter = { kind: 'categories', categoryIds: ['food', 'shop'] };
+  const big: ExpenseFilter = { kind: 'bigPurchases' };
+  it.each<{
+    name: string;
+    chosen: ChosenFilter;
+    expenses: ReturnType<typeof expense>[];
+    expected: ExpenseFilter;
+  }>([
+    {
+      name: 'every expense, for another period than the one chosen in',
+      chosen: { periodId: 'p0', filter: foodAndShop },
+      expenses,
+      expected: ALL_EXPENSES,
+    },
+    {
+      name: 'every expense, before any is chosen',
+      chosen: { periodId: null, filter: ALL_EXPENSES },
+      expenses,
+      expected: ALL_EXPENSES,
+    },
+    {
+      name: 'the categories chosen, while each still has spending',
+      chosen: { periodId: 'p1', filter: foodAndShop },
+      expenses,
+      expected: foodAndShop,
+    },
+    {
+      name: 'the categories left, once one has no spending',
+      chosen: { periodId: 'p1', filter: foodAndShop },
+      expenses: [expense('1', 'food', 2_000)],
+      expected: { kind: 'categories', categoryIds: ['food'] },
+    },
+    {
+      name: 'every expense, once no category chosen has spending',
+      chosen: { periodId: 'p1', filter: { kind: 'categories', categoryIds: ['tea'] } },
+      expenses,
+      expected: ALL_EXPENSES,
+    },
+    {
+      name: 'the big purchases, while there are any',
+      chosen: { periodId: 'p1', filter: big },
+      expenses,
+      expected: big,
+    },
+    {
+      name: 'every expense, once there are no big purchases',
+      chosen: { periodId: 'p1', filter: big },
+      expenses: [expense('1', 'food', 2_000)],
+      expected: ALL_EXPENSES,
+    },
+  ])('applies $name', ({ chosen, expenses: shown, expected }) => {
+    expect(reconcileFilter(chosen, 'p1', spendingByCategory(shown), shown)).toEqual(expected);
+  });
+
+  it('returns the chosen filter itself while it still applies whole', () => {
+    expect(reconcileFilter({ periodId: 'p1', filter: foodAndShop }, 'p1', spending, expenses)).toBe(
+      foodAndShop,
+    );
   });
 });
 

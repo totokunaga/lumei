@@ -8,7 +8,7 @@ import { CountingText } from '@/components/counting-text';
 import { PressableScale } from '@/components/pressable-scale';
 import { SetupStep } from '@/components/setup-step';
 import { localToday } from '@/domain/date';
-import { formatMoney, type Minor } from '@/domain/money';
+import { type Minor } from '@/domain/money';
 import { formatPeriodLabel, periodContaining } from '@/domain/period';
 import { periodTotal } from '@/domain/repeat';
 import { useLanguage } from '@/i18n';
@@ -17,6 +17,7 @@ import { useSetupDraft } from '@/setup/draft';
 import { finishSetup } from '@/setup/finish';
 import { editHref, type SetupPath } from '@/setup/navigation';
 import { ErrorText } from '@/components/error-text';
+import { useMoney } from '@/lib/use-money';
 
 /**
  * Renders the last setup step: the spending budget the choices give, then a
@@ -37,7 +38,7 @@ export default function ConfirmStep() {
   const [views, setViews] = useState(0);
   useFocusEffect(useCallback(() => setViews((n) => n + 1), []));
   const currency = draft.currency ?? 'USD';
-  const money = (amount: Minor) => formatMoney(amount, currency, i18n.language);
+  const money = useMoney(currency);
   const period = periodContaining(localToday(), draft.periodStartDay);
   // Each item as often as it is paid or charged in the first period (BR-CALC-11).
   const incomeTotal = periodTotal(period, draft.incomes);

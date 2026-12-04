@@ -1,5 +1,4 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -8,9 +7,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CountingText } from '@/components/counting-text';
 import { deleteExpenseWithUndo } from '@/components/delete-expense';
-import { ExpenseRow } from '@/components/expense-row';
 import { riseIn } from '@/components/motion';
-import { PressableScale } from '@/components/pressable-scale';
+import { RecordRow } from '@/components/record-row';
+import { SheetHeader } from '@/components/sheet-frame';
 import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
 import { readAccount, readExpensesIn, readPeriodRecords } from '@/db/records';
@@ -18,8 +17,8 @@ import { useToday } from '@/db/use-today';
 import { progressChart } from '@/domain/calculations';
 import type { IsoDate } from '@/domain/date';
 import { carriesBigPurchaseShare, formatDayHeading } from '@/domain/expense';
-import { formatMoney, type Minor } from '@/domain/money';
-import { inPeriod } from '@/domain/period';
+import { asOfDay } from '@/domain/period';
+import { useMoney } from '@/lib/use-money';
 
 /**
  * Renders the sheet a tap on a day of the chart's last 5 days opens (BR-CHT-04): the day's
@@ -44,12 +43,7 @@ export default function DayScreen() {
     const records = readPeriodRecords(db, date);
     // The chart as the home screen draws it: up to today, or a past period's last day.
     const chart =
-      records &&
-      progressChart(
-        records,
-        inPeriod(records.period, today) ? today : records.period.end,
-        account.bigPurchaseSpread,
-      );
+      records && progressChart(records, asOfDay(records.period, today), account.bigPurchaseSpread);
     return {
       currency: account.currency,
       day: chart?.days.find((day) => day.date === date) ?? null,
@@ -60,7 +54,7 @@ export default function DayScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date, today, version]);
 
-  const money = (amount: Minor) => formatMoney(amount, data.currency, i18n.language);
+  const money = useMoney(data.currency);
   const { day, expenses } = data;
   const stats =
     day?.spending && day.cumulative
@@ -74,19 +68,7 @@ export default function DayScreen() {
 
   return (
     <View className="flex-1 bg-white dark:bg-black">
-      <View className="flex-row items-center justify-between px-6 pb-2 pt-6">
-        <Text accessibilityRole="header" className="text-3xl font-bold text-black dark:text-white">
-          {formatDayHeading(date, today, t, i18n.language)}
-        </Text>
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={t('expense.close')}
-          onPress={() => router.back()}
-          className="h-10 w-10 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-900"
-        >
-          <SymbolView name={{ ios: 'xmark', android: 'close' }} size={16} tintColor="#6B7280" />
-        </PressableScale>
-      </View>
+      <SheetHeader title={formatDayHeading(date, today, t, i18n.language)} />
 
       <ScrollView
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
@@ -127,9 +109,10 @@ export default function DayScreen() {
         {expenses.length > 0 ? (
           <View>
             {expenses.map((expense, index) => (
-              <ExpenseRow
+              <RecordRow
                 key={expense.id}
-                expense={expense}
+                kind="expense"
+                record={expense}
                 today={today}
                 money={money}
                 onPress={(id) => router.push(`/expense/${id}`)}

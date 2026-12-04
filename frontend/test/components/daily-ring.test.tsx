@@ -30,12 +30,13 @@ describe('DailyRing and DailyAmounts (BR-DSH-01)', () => {
   });
 
   it.each([
-    { name: 'pulses around the dot', reduceMotion: false, rings: 2 },
-    { name: 'is still with Reduce Motion on', reduceMotion: true, rings: 1 },
-  ])('$name', async ({ reduceMotion, rings }) => {
+    { name: 'pulses around the dot', reduceMotion: false, active: true, rings: 2 },
+    { name: 'is still with Reduce Motion on', reduceMotion: true, active: true, rings: 1 },
+    { name: 'is still while its card isn’t in view', reduceMotion: false, active: false, rings: 1 },
+  ])('$name', async ({ reduceMotion, active, rings }) => {
     jest.spyOn(motion, 'useReduceMotion').mockReturnValue(reduceMotion);
 
-    await render(<DailyRing spent={2_000} allowance={6_000} money={money} />);
+    await render(<DailyRing spent={2_000} allowance={6_000} money={money} active={active} />);
 
     // Outlines: the track always, and the pulse while it runs.
     const outlines = screen

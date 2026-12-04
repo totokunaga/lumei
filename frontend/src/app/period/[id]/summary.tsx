@@ -1,5 +1,4 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -8,15 +7,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FLOW_COLORS, MoneyFlow } from '@/components/money-flow';
 import { riseIn } from '@/components/motion';
-import { PressableScale } from '@/components/pressable-scale';
+import { CloseButton } from '@/components/sheet-frame';
 import { type EditableItem, type SummaryRow, SummaryRows } from '@/components/summary-rows';
 import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
-import { readAccount, readPeriodItems, readPeriodRecords } from '@/db/records';
+import { readAccount, readPeriod, readPeriodView } from '@/db/records';
 import { useToday } from '@/db/use-today';
 import { periodSummary } from '@/domain/calculations';
-import { formatMoney, type Minor } from '@/domain/money';
-import { formatPeriodName, formatPeriodRange, inPeriod } from '@/domain/period';
+import { asOfDay, formatPeriodName, formatPeriodRange, inPeriod } from '@/domain/period';
+import { useMoney } from '@/lib/use-money';
 
 /**
  * Renders the sheet the home screen's title opens (BR-DSH-03): the period's
@@ -40,21 +39,23 @@ export default function PeriodSummaryScreen() {
 
   const data = useMemo(() => {
     const db = database();
-    const period = readPeriodItems(db, id)?.period ?? null;
-    const records = period && readPeriodRecords(db, period.start);
-    const current = !!period && inPeriod(period, today);
+    // The period by its ID, then everything shown of it, each table read once.
+    const found = readPeriod(db, id);
+    const view = found && readPeriodView(db, found.start);
+    const period = view?.period ?? null;
+    const current = period !== null && inPeriod(period, today);
     return {
       currency: readAccount(db).currency,
       period,
       current,
       // A past period's totals as they stood at its end (BR-HIS-01).
-      summary: records && periodSummary(records, current ? today : records.period.end),
+      summary: view && periodSummary(view.records, asOfDay(view.period, today)),
     };
     // `version` changes with every write, so the records are read again then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, today, version]);
 
-  const money = (amount: Minor) => formatMoney(amount, data.currency, i18n.language);
+  const money = useMoney(data.currency);
   const { period, summary, current } = data;
   // The summary in three groups: income, the saving target set aside from it,
   // then expenses. A row in the money bar has its part's dot.
@@ -124,14 +125,7 @@ export default function PeriodSummaryScreen() {
           )}
           {current && summary && <DaysLeft count={summary.daysLeft} />}
         </View>
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={t('expense.close')}
-          onPress={() => router.back()}
-          className="h-10 w-10 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-900"
-        >
-          <SymbolView name={{ ios: 'xmark', android: 'close' }} size={16} tintColor="#6B7280" />
-        </PressableScale>
+        <CloseButton />
       </View>
 
       <ScrollView

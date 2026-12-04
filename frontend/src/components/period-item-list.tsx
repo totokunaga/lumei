@@ -1,19 +1,26 @@
+import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, useColorScheme, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { formatMoney, type CurrencyCode, type Minor } from '@/domain/money';
-import { formatPeriodRange, type Period } from '@/domain/period';
+import { database } from '@/db/client';
+import { usePeriodItems } from '@/db/use-period-items';
+import { itemIcon } from '@/domain/emoji';
+import type { Minor } from '@/domain/money';
+import { formatPeriodRange } from '@/domain/period';
+import { periodAmount, periodTotal } from '@/domain/repeat';
+import { useMoney } from '@/lib/use-money';
 
 import { CountingText } from './counting-text';
+import { type PeriodItemKind, PERIOD_ITEM_KINDS } from './period-item-kinds';
 import { PressableScale } from './pressable-scale';
-import { SheetHeader } from './record-sheet';
+import { repeatSummary } from './repeat-fields';
+import { SheetHeader } from './sheet-frame';
 import { ReorderableList } from './reorderable-list';
 
 /** One of a period's items as its row shows it. */
-export interface PeriodItemRow {
+interface PeriodItemRow {
   id: string;
   name: string;
   /** What it comes to in the period, in minor units (BR-CALC-11). */
@@ -22,24 +29,6 @@ export interface PeriodItemRow {
   icon: string;
   /** A line under the name, e.g. "Every 2 weeks"; omitted or null for none. */
   detail?: string | null;
-}
-
-/** Props of `PeriodItemList`. */
-interface PeriodItemListProps {
-  title: string;
-  period: Period;
-  currency: CurrencyCode;
-  rows: readonly PeriodItemRow[];
-  /** Shown above the rows, e.g. the fixed expenses' share of income (BR-INC-02); none when omitted. */
-  header?: ReactNode;
-  /** Shown instead of the rows when there are none. */
-  empty: string;
-  /** The add button's visible text, e.g. "Add", and what screen readers hear, e.g. "Add income". */
-  add: { label: string; accessibilityLabel: string; onPress: () => void };
-  /** Opens an item's sheet. */
-  onOpen: (id: string) => void;
-  /** Saves the items' new order, every ID in it (BR-INC-05). */
-  onReorder: (ids: string[]) => void;
 }
 
 /**
@@ -75,41 +64,53 @@ function ItemLabel({ row, money }: { row: PeriodItemRow; money: (amount: Minor) 
 }
 
 /**
- * Renders the sheet listing a period's items, e.g. its planned income
- * (BR-INC-01) or fixed expenses (BR-INC-02): the title and the period's
- * dates, a row per item with its icon, name, and amount for the period, then "Add",
- * centered under them, and the total pinned at the bottom. Tapping a row
- * opens it, and dragging a row by its handle reorders the items (BR-INC-05).
- * Screen readers hear each row as its name, amount, and detail, e.g.
- * "House Rent, ¥30,000, Every 2 weeks".
+ * Renders the sheet listing a period's items of a kind, its planned income
+ * (BR-INC-01) or fixed expenses (BR-INC-02), set up in `PERIOD_ITEM_KINDS`:
+ * the title and the period's dates, the kind's header if it has one, a row
+ * per item with its icon, name, how it repeats, and its amount for the
+ * period (BR-INC-07, BR-CALC-11), then "Add", centered under them, and the
+ * total pinned at the bottom. Tapping a row opens its sheet, "Add" opens an
+ * empty one, and dragging a row by its handle reorders the items, saved at
+ * once (BR-INC-05). It reads them again after every write, and shows nothing
+ * for a period that no longer exists. Screen readers hear each row as its
+ * name, amount, and detail, e.g. "House Rent, ¥30,000, Every 2 weeks".
  */
-export function PeriodItemList({
-  title,
-  period,
-  currency,
-  rows,
-  header,
-  empty,
-  add,
-  onOpen,
-  onReorder,
-}: PeriodItemListProps) {
+export function PeriodItemList({ kind, periodId }: { kind: PeriodItemKind; periodId: string }) {
   const { t, i18n } = useTranslation();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const dark = useColorScheme() === 'dark';
-
-  /** Formats an amount in the account currency, e.g. "¥100,000". */
-  const money = (amount: Minor) => formatMoney(amount, currency, i18n.language);
+  const { items, currency } = usePeriodItems(periodId);
+  const money = useMoney(currency);
+  if (!items) {
+    return null;
+  }
+  const config = PERIOD_ITEM_KINDS[kind];
+  const { period } = items;
+  const listed = config.items(items);
+  const rows: PeriodItemRow[] = listed.map((item) => ({
+    id: item.id,
+    // 💰 for one without an icon of its own.
+    icon: itemIcon(item.icon),
+    name: item.name,
+    amount: periodAmount(period, item),
+    detail: repeatSummary(t, item.repeat),
+  }));
+  const Header = config.header;
 
   return (
     <View className="flex-1 bg-white dark:bg-black">
-      <SheetHeader title={title} />
+      <SheetHeader title={t(config.listTitle)} />
       <Text className="px-6 pb-4 text-base text-gray-500 dark:text-gray-400">
         {t('budget.forPeriod', { range: formatPeriodRange(period, t, i18n.language) })}
       </Text>
 
       <ScrollView contentContainerClassName="gap-2 px-6 pb-6 pt-2">
-        {header && <View className="pb-4">{header}</View>}
+        {Header && (
+          <View className="pb-4">
+            <Header items={items} currency={currency} />
+          </View>
+        )}
         {rows.length > 0 ? (
           <ReorderableList
             items={rows}
@@ -117,17 +118,19 @@ export function PeriodItemList({
               [row.name, money(row.amount), row.detail].filter(Boolean).join(', ')
             }
             renderItem={(row) => <ItemLabel row={row} money={money} />}
-            onPressItem={(row) => onOpen(row.id)}
-            onReorder={onReorder}
+            onPressItem={(row) => router.push(`/period/${period.id}/${config.route}/${row.id}`)}
+            onReorder={(ids) => config.reorder(database(), period.id, ids, Date.now())}
           />
         ) : (
-          <Text className="px-1 py-4 text-base text-gray-500 dark:text-gray-400">{empty}</Text>
+          <Text className="px-1 py-4 text-base text-gray-500 dark:text-gray-400">
+            {t(config.empty)}
+          </Text>
         )}
         {/* Says only "Add" beside the list; screen readers hear what it adds. */}
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={add.accessibilityLabel}
-          onPress={add.onPress}
+          accessibilityLabel={t(config.addAccessibilityLabel)}
+          onPress={() => router.push(`/period/${period.id}/${config.route}/new`)}
           className="min-h-16 flex-row items-center justify-center gap-1.5 rounded-2xl px-4"
         >
           <SymbolView
@@ -136,7 +139,7 @@ export function PeriodItemList({
             tintColor={dark ? '#9CA3AF' : '#6B7280'}
           />
           <Text className="text-xl font-semibold text-gray-500 dark:text-gray-400">
-            {add.label}
+            {t(config.addLabel)}
           </Text>
         </PressableScale>
         {rows.length > 1 && (
@@ -148,7 +151,7 @@ export function PeriodItemList({
 
       <View style={{ paddingBottom: insets.bottom + 12 }} className="px-6 pt-3">
         <CountingText
-          value={rows.reduce((total, row) => total + row.amount, 0)}
+          value={periodTotal(period, listed)}
           format={(amount) => t('setup.items.total', { amount: money(amount) })}
           className="text-center text-base font-semibold text-gray-500 dark:text-gray-400"
         />

@@ -1,4 +1,5 @@
 import {
+  asOfDay,
   formatPeriodLabel,
   formatPeriodName,
   formatPeriodRange,
@@ -72,6 +73,18 @@ describe('periodDays (BR-CALC-01)', () => {
     { name: 'a 1-day period', period: { start: '2026-11-01', end: '2026-11-01' }, expected: 1 },
   ])('counts $name', ({ period, expected }) => {
     expect(periodDays(period)).toBe(expected);
+  });
+});
+
+describe('asOfDay (BR-HIS-01)', () => {
+  const period = { start: '2026-10-25', end: '2026-11-24' };
+  it.each([
+    { name: 'today, in the current period', today: '2026-11-03', expected: '2026-11-03' },
+    { name: 'today, on its first day', today: '2026-10-25', expected: '2026-10-25' },
+    { name: 'today, on its last day', today: '2026-11-24', expected: '2026-11-24' },
+    { name: 'its last day, once it has ended', today: '2026-12-02', expected: '2026-11-24' },
+  ])('is $name', ({ today, expected }) => {
+    expect(asOfDay(period, today)).toBe(expected);
   });
 });
 

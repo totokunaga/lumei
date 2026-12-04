@@ -13,26 +13,20 @@ import {
   amountToText,
   type CurrencyCode,
   formatAmountText,
-  formatMoney,
   type Minor,
   parseAmount,
 } from '@/domain/money';
 import type { Period } from '@/domain/period';
-import { chargesIn, defaultFirstCharge, type Repeat } from '@/domain/repeat';
+import { defaultFirstCharge, periodTotal, type Repeat } from '@/domain/repeat';
+import { useMoney } from '@/lib/use-money';
 
 import { AmountInput } from './amount-input';
 import { CountingText } from './counting-text';
 import { ErrorText } from './error-text';
+import { type ItemDraft, isBlankDraft, itemDraftSchema, toItemFields } from './item-draft';
 import { listLayout, riseIn } from './motion';
 import { PressableScale } from './pressable-scale';
-import {
-  isInvalidRepeat,
-  readRepeat,
-  type RepeatDraft,
-  repeatDraft,
-  repeatDraftSchema,
-  RepeatFields,
-} from './repeat-fields';
+import { repeatDraft, RepeatFields } from './repeat-fields';
 import { ReorderableList } from './reorderable-list';
 import { SetupStep } from './setup-step';
 import { TextField } from './text-field';
@@ -70,56 +64,6 @@ interface ItemListFormProps {
   editing?: boolean;
 }
 
-/** A row as typed: every field is text until the form is submitted. */
-interface Row {
-  name: string;
-  amount: string;
-  note: string;
-  /** Its repeat (BR-INC-07). */
-  repeat: RepeatDraft;
-}
-
-/**
- * Checks whether a row has nothing typed in it, so it can be left out rather
- * than rejected: the form always offers one row to fill in.
- * @returns True if every field is blank.
- */
-const isBlank = (row: Row): boolean => !row.name.trim() && !row.amount.trim() && !row.note.trim();
-
-/**
- * Builds the form's validation: each row that isn't blank needs a name and an
- * amount the currency allows, where 0 is allowed (BR-EXP-08, BR-INC-04), and
- * a repeating one an N from 1 to 99 (BR-INC-07). The messages are
- * translation keys under `setup.errors`.
- * @returns A Zod schema for the form's values.
- */
-const formSchema = (currency: CurrencyCode) =>
-  z.object({
-    items: z.array(
-      z
-        .object({
-          name: z.string(),
-          amount: z.string(),
-          note: z.string(),
-          repeat: repeatDraftSchema,
-        })
-        .superRefine((row, ctx) => {
-          if (isBlank(row)) {
-            return;
-          }
-          if (!row.name.trim()) {
-            ctx.addIssue({ code: 'custom', path: ['name'], message: 'nameRequired' });
-          }
-          if (parseAmount(row.amount, currency, { allowZero: true }) === null) {
-            ctx.addIssue({ code: 'custom', path: ['amount'], message: 'invalidAmount' });
-          }
-          if (isInvalidRepeat(row.repeat)) {
-            ctx.addIssue({ code: 'custom', path: ['repeat'], message: 'invalidRepeatEvery' });
-          }
-        }),
-    ),
-  });
-
 /**
  * Renders a setup step that edits a list of named amounts, e.g. income or
  * fixed expenses (BR-INC-01, BR-INC-02): one card per item with a name, an
@@ -144,14 +88,23 @@ export function ItemListForm({
   editing,
 }: ItemListFormProps) {
   const { t, i18n } = useTranslation();
-  const schema = useMemo(() => formSchema(currency), [currency]);
+  const money = useMoney(currency);
+  const schema = useMemo(
+    () => z.object({ items: z.array(itemDraftSchema(currency, { skipBlank: true })) }),
+    [currency],
+  );
   const firstCharge = defaultFirstCharge(repeats.period, repeats.today);
-  const blankRow: Row = { name: '', amount: '', note: '', repeat: repeatDraft(null, firstCharge) };
+  const blankRow: ItemDraft = {
+    name: '',
+    amount: '',
+    note: '',
+    repeat: repeatDraft(null, firstCharge),
+  };
   const {
     control,
     handleSubmit,
     formState: { errors },
-  } = useForm<{ items: Row[] }>({
+  } = useForm<{ items: ItemDraft[] }>({
     resolver: zodResolver(schema),
     defaultValues: {
       items:
@@ -186,27 +139,15 @@ export function ItemListForm({
   const rowName = (index: number) => rows[index]?.name.trim() || t('setup.items.unnamed');
 
   // Each repeating item as often as it is charged in the period (BR-CALC-11).
-  const total = rows.reduce(
-    (sum, row) =>
-      sum +
-      (parseAmount(row.amount, currency, { allowZero: true }) ?? 0) *
-        chargesIn(repeats.period, readRepeat(row.repeat)),
-    0,
+  const total = periodTotal(
+    repeats.period,
+    rows.map((row) => toItemFields(row, currency)),
   );
   const example = amountToText(CURRENCY_EXAMPLE, currency);
   const exampleText = formatAmountText(example, i18n.language);
 
   const submit = handleSubmit(({ items }) =>
-    onSubmit(
-      items
-        .filter((row) => !isBlank(row))
-        .map((row) => ({
-          name: row.name.trim(),
-          amount: parseAmount(row.amount, currency, { allowZero: true }) ?? 0,
-          note: row.note.trim() || null,
-          repeat: readRepeat(row.repeat),
-        })),
-    ),
+    onSubmit(items.filter((row) => !isBlankDraft(row)).map((row) => toItemFields(row, currency))),
   );
 
   return (
@@ -219,9 +160,7 @@ export function ItemListForm({
       footer={
         <CountingText
           value={total}
-          format={(amount) =>
-            t('setup.items.total', { amount: formatMoney(amount, currency, i18n.language) })
-          }
+          format={(amount) => t('setup.items.total', { amount: money(amount) })}
           className="pb-1 text-center text-base font-semibold text-gray-500 dark:text-gray-400"
         />
       }
@@ -257,10 +196,8 @@ export function ItemListForm({
                 {rowName(item.index)}
               </Text>
               <Text className="text-base text-gray-500 dark:text-gray-400">
-                {formatMoney(
+                {money(
                   parseAmount(rows[item.index]?.amount ?? '', currency, { allowZero: true }) ?? 0,
-                  currency,
-                  i18n.language,
                 )}
               </Text>
             </>
