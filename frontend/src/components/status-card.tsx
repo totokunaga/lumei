@@ -14,6 +14,8 @@ import type { Minor } from '@/domain/money';
 
 import { CountingText } from './counting-text';
 import { type AllowanceLabels, DailyAmounts, DailyRing } from './daily-ring';
+import { GlassSurface } from './glass-surface';
+import { PressableScale } from './pressable-scale';
 import { EASE_OUT } from './motion';
 
 const shift = { duration: 300, easing: EASE_OUT, reduceMotion: ReduceMotion.System };
@@ -35,6 +37,27 @@ const ACCENT = {
   low: 'text-emerald-700 dark:text-emerald-300',
   high: 'text-amber-700 dark:text-amber-300',
   critical: 'text-red-600 dark:text-red-400',
+} as const;
+
+/**
+ * The floating bar's tint for each band, as the card's fill (BR-DSH-08): the
+ * glass's tint, and the light solid fill used without glass, a little
+ * lighter than the card's 50 shade. The fill is opaque: anything behind
+ * it, e.g. the chart's text, would show through and compete with the amount.
+ */
+const BAR = {
+  low: {
+    tint: 'rgba(16,185,129,0.17)',
+    fallback: 'border-emerald-100 bg-[#F1FDF7] dark:border-emerald-900 dark:bg-emerald-950',
+  },
+  high: {
+    tint: 'rgba(245,158,11,0.17)',
+    fallback: 'border-amber-100 bg-[#FFFCF0] dark:border-amber-900 dark:bg-amber-950',
+  },
+  critical: {
+    tint: 'rgba(239,68,68,0.17)',
+    fallback: 'border-red-100 bg-[#FEF5F5] dark:border-red-900 dark:bg-red-950',
+  },
 } as const;
 
 /** Props of `StatusCard`. */
@@ -126,5 +149,76 @@ export function StatusCard({
         </View>
       </View>
     </Animated.View>
+  );
+}
+
+/**
+ * Renders a status card as the thin bar that floats at the top of the home
+ * screen once the cards have scrolled away (BR-DSH-08): the card's title,
+ * e.g. "Today", at its top left, the hero number in its band's color,
+ * centered in the bar, and the ring, small, at its right end, on Liquid Glass or its solid
+ * fallback, tinted a light tone of the band's color, as the card is. The hero
+ * counts to its new value, and both read to screen readers as they do on the
+ * card (BR-NFR-07). Tapping it calls `onPress`, e.g. to scroll up to the cards.
+ */
+export function CompactStatusCard({
+  hero,
+  heroKey,
+  spent,
+  allowance,
+  labels,
+  use,
+  money,
+  title,
+  onPress,
+}: StatusCardProps & { title: string; onPress: () => void }) {
+  const { t } = useTranslation();
+  return (
+    // Not one element for screen readers: the hero, as a button, and the ring each read on their own.
+    <PressableScale accessible={false} onPress={onPress}>
+      <GlassSurface
+        tintColor={BAR[use].tint}
+        fallbackClassName={`border ${BAR[use].fallback}`}
+        style={{ borderRadius: 999 }}
+      >
+        <View className="flex-row items-center gap-1 p-1">
+          {/* The title at the top left; as wide as the ring's side, so the amount sits in the middle. */}
+          <View className="w-24 self-stretch pl-4 pt-1">
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              className="text-sm font-semibold text-gray-600 dark:text-gray-300"
+            >
+              {title}
+            </Text>
+          </View>
+          <View
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={t('home.labelled', { label: hero.label, value: money(hero.value) })}
+            accessibilityHint={t('home.backToCardsHint')}
+            className="flex-1 items-center"
+          >
+            <CountingText
+              key={heroKey}
+              value={hero.value}
+              format={money}
+              adjustsFontSizeToFit
+              numberOfLines={1}
+              className={`text-center text-2xl font-bold ${ACCENT[use]}`}
+            />
+          </View>
+          <View className="w-24 items-end">
+            <DailyRing
+              spent={spent}
+              allowance={allowance}
+              money={money}
+              labels={labels}
+              size="small"
+            />
+          </View>
+        </View>
+      </GlassSurface>
+    </PressableScale>
   );
 }

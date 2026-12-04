@@ -26,6 +26,7 @@
     "expenseLabel": "{{category}}, {{amount}}, {{when}}",
     "expenseLabelBig": "{{category}}, {{amount}}, {{when}}, big purchase",
     "periodSummaryHint": "Shows the period's summary",
+    "backToCardsHint": "Scrolls up to the cards",
     "pair": "{{first}}, {{second}}",
     "notSynced": "Not synced yet",
     "syncFailed": "Couldn't sync",

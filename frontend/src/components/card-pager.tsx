@@ -36,8 +36,16 @@ interface CardPagerProps {
    * `first` when omitted.
    */
   height?: 'first' | 'tallest';
-  /** Scrolls back to the first card each time it changes, e.g. after an expense is added. */
-  showFirst?: unknown;
+  /**
+   * The card to show, for a pager that follows another, e.g. home's status
+   * cards and their floating bar (BR-DSH-08). It starts there, and scrolls to
+   * it whenever it changes. The first card when omitted.
+   */
+  page?: number;
+  /** Called with the index of the card in view whenever it changes, `page` at first. */
+  onChange?: (index: number) => void;
+  /** Whether the dots show under the cards; true when omitted. */
+  dots?: boolean;
 }
 
 /**
@@ -49,33 +57,47 @@ interface CardPagerProps {
  * it, scrolling its own content if needed. With `height="tallest"`, they take
  * the tallest card's instead. Dots under them show which card is in view, and the
  * active one's fill follows the swipe; each dot is a button that shows its
- * card, so screen readers can switch too.
+ * card, so screen readers can switch too. Without dots, swiping is the only
+ * way to switch, so a pager without them must follow one that has them.
  */
-export function CardPager({ pages, height: sizing = 'first', showFirst }: CardPagerProps) {
+export function CardPager({
+  pages,
+  height: sizing = 'first',
+  page = 0,
+  onChange,
+  dots = true,
+}: CardPagerProps) {
   const { t } = useTranslation();
   const reduceMotion = useReduceMotion();
   // The screen's width less the list's padding until the pager is laid out.
   const window = useWindowDimensions();
   const [width, setWidth] = useState(window.width - SIDE * 2);
-  const [current, setCurrent] = useState(0);
+  const [current, setCurrent] = useState(page);
   // The first card's height, which every card takes.
   const [height, setHeight] = useState<number | null>(null);
   const scroller = useAnimatedRef<Animated.ScrollView>();
-  const offset = useSharedValue(0);
   const step = width + GAP;
+  const offset = useSharedValue(page * step);
 
   const onScroll = useAnimatedScrollHandler((event) => {
     offset.set(event.contentOffset.x);
   });
 
-  const firstShown = useRef(showFirst);
+  // Only a change of card calls back, not a new callback each render.
+  const changed = useRef(onChange);
   useEffect(() => {
-    if (showFirst !== firstShown.current) {
-      firstShown.current = showFirst;
-      scroller.current?.scrollTo({ x: 0, animated: !reduceMotion });
-      setCurrent(0);
+    changed.current = onChange;
+  });
+  useEffect(() => changed.current?.(current), [current]);
+
+  const shownPage = useRef(page);
+  useEffect(() => {
+    if (page !== shownPage.current) {
+      shownPage.current = page;
+      scroller.current?.scrollTo({ x: page * step, animated: !reduceMotion });
+      setCurrent(page);
     }
-  }, [showFirst, reduceMotion, scroller]);
+  }, [page, step, reduceMotion, scroller]);
 
   /** Shows a card, scrolling to it. */
   const show = (index: number) => {
@@ -93,6 +115,11 @@ export function CardPager({ pages, height: sizing = 'first', showFirst }: CardPa
         snapToInterval={step > 0 ? step : undefined}
         disableIntervalMomentum
         onScroll={onScroll}
+        contentOffset={{ x: page * step, y: 0 }}
+        // Laid out at another width than guessed, keep the card in view in place.
+        onContentSizeChange={() =>
+          scroller.current?.scrollTo({ x: current * step, animated: false })
+        }
         scrollEventThrottle={16}
         onMomentumScrollEnd={(event) =>
           step > 0 && setCurrent(Math.round(event.nativeEvent.contentOffset.x / step))
@@ -104,43 +131,49 @@ export function CardPager({ pages, height: sizing = 'first', showFirst }: CardPa
           alignItems: sizing === 'tallest' ? 'stretch' : 'flex-start',
         }}
       >
-        {pages.map((page, index) =>
+        {pages.map((entry, index) =>
           sizing === 'tallest' ? (
-            <View key={page.key} style={{ width }}>
-              {page.card}
+            <View key={entry.key} style={{ width }}>
+              {entry.card}
             </View>
           ) : index === 0 ? (
             // The first card sets the height, so it is laid out at its own.
             <View
-              key={page.key}
+              key={entry.key}
               style={{ width }}
               onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
             >
-              {page.card}
+              {entry.card}
             </View>
           ) : (
             // The others fill that height; until it is known they are out of view, so none shows.
-            <View key={page.key} style={{ width, height: height ?? 0 }} className="overflow-hidden">
-              {page.card}
+            <View
+              key={entry.key}
+              style={{ width, height: height ?? 0 }}
+              className="overflow-hidden"
+            >
+              {entry.card}
             </View>
           ),
         )}
       </Animated.ScrollView>
       {/* Tabs, each a 44-point-tall target around its small dot (BR-NFR-07). */}
-      <View accessibilityRole="tablist" className="flex-row justify-center">
-        {pages.map((page, index) => (
-          <PressableScale
-            key={page.key}
-            accessibilityRole="tab"
-            accessibilityLabel={t('home.showCard', { card: page.label })}
-            accessibilityState={{ selected: index === current }}
-            onPress={() => show(index)}
-            className="-my-3.5 h-11 w-7 items-center justify-center"
-          >
-            <Dot index={index} offset={offset} step={step} />
-          </PressableScale>
-        ))}
-      </View>
+      {dots && (
+        <View accessibilityRole="tablist" className="flex-row justify-center">
+          {pages.map((page, index) => (
+            <PressableScale
+              key={page.key}
+              accessibilityRole="tab"
+              accessibilityLabel={t('home.showCard', { card: page.label })}
+              accessibilityState={{ selected: index === current }}
+              onPress={() => show(index)}
+              className="-my-3.5 h-11 w-7 items-center justify-center"
+            >
+              <Dot index={index} offset={offset} step={step} />
+            </PressableScale>
+          ))}
+        </View>
+      )}
     </View>
   );
 }

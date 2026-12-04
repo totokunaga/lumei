@@ -4,6 +4,7 @@ import { SymbolView } from 'expo-symbols';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
+import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CardPager } from '@/components/card-pager';
@@ -14,7 +15,7 @@ import { ExpenseRow } from '@/components/expense-row';
 import { FloatingToggle } from '@/components/floating-toggle';
 import { IncomeRow } from '@/components/income-row';
 import { ListSwitchProvider, SwitchingRow, useListSwitch } from '@/components/list-switch';
-import { useReduceMotion } from '@/components/motion';
+import { EASE_OUT, useReduceMotion } from '@/components/motion';
 import { PressableScale } from '@/components/pressable-scale';
 import { ProgressChart } from '@/components/progress-chart';
 import { QUICK_ADD_SIZE, QuickAddButton } from '@/components/quick-add-button';
@@ -70,13 +71,25 @@ const LISTS = ['expenses', 'income'] as const;
  */
 const TAKE_IN_DELAY = 400;
 
+/** Home's status cards, in the pager's order (BR-DSH-07). */
+const STATUS_CARDS = ['today', 'week', 'period'] as const;
+
+/** The floating bar's gap below the safe area, and about its height, in points (BR-DSH-08). */
+const FLOAT_TOP = 8;
+const FLOAT_HEIGHT = 56;
+
+/** How the floating bar comes and goes: a short eased slide and fade, no bounce. */
+const floatIn = FadeInDown.duration(200).easing(EASE_OUT);
+const floatOut = FadeOutUp.duration(150).easing(EASE_OUT);
+
 /**
  * Renders the home screen, the Home tab. Its title names the period shown
  * (BR-PER-06) and opens the period's summary (BR-DSH-03), with arrows to the
  * previous and next periods where there are any (BR-HIS-01). For the current
  * period: today's numbers (BR-DSH-01, BR-DSH-02), with this week's and the
  * period's a swipe to the left (BR-DSH-07), and the button that records an
- * expense (BR-EXP-09). For a past period: its result (BR-HIS-02) as it stood
+ * expense (BR-EXP-09); once those cards scroll away, the one in view floats
+ * as a thin bar at the top (BR-DSH-08). For a past period: its result (BR-HIS-02) as it stood
  * at its end. Under
  * either, the chart (BR-CHT-01) and, swiped to beside it, the period's
  * spending by category (BR-HIS-04), its last 5 days opening to their numbers and
@@ -108,6 +121,11 @@ export default function HomeScreen() {
     filter: ExpenseFilter;
   }>({ periodId: null, filter: ALL_EXPENSES });
   const day = shownDay ?? today;
+  // The status card in view, which the floating bar shows (BR-DSH-08).
+  const [card, setCard] = useState(0);
+  // Where the cards' pager ends in the header, and whether it has scrolled up under the floating bar.
+  const pagerBottom = useRef<number | null>(null);
+  const [floating, setFloating] = useState(false);
 
   const data = useMemo(() => {
     const db = database();
@@ -153,11 +171,10 @@ export default function HomeScreen() {
 
   // Today's numbers as they stood when home was left, shown until it is back
   // in front, so a change made meanwhile counts and moves where it can be seen.
-  // Back from recording an expense, home first scrolls up to today's card.
+  // Back from recording an expense, home first scrolls up to today's card, and shows it.
   const reduceMotion = useReduceMotion();
   const listRef = useRef<FlashListRef<ListItem>>(null);
   const [held, setHeld] = useState<typeof data.status>(null);
-  const [backToToday, setBackToToday] = useState(0);
   const latestStatus = useRef(data.status);
   useEffect(() => {
     latestStatus.current = data.status;
@@ -172,7 +189,7 @@ export default function HomeScreen() {
     const takingIn = takeExpenseAdded();
     if (takingIn) {
       listRef.current?.scrollToOffset({ offset: 0, animated: !reduceMotion });
-      setBackToToday((n) => n + 1);
+      setCard(0);
     }
     if (reduceMotion || !takingIn) {
       setHeld(null);
@@ -221,8 +238,11 @@ export default function HomeScreen() {
   );
 
   /** Shows a period, or the current one, which then follows today again. */
-  const show = (period: { start: IsoDate; end: IsoDate } | null) =>
+  const show = (period: { start: IsoDate; end: IsoDate } | null) => {
     setShownDay(period && !inPeriod(period, today) ? period.start : null);
+    // Another period starts on today's card again.
+    setCard(0);
+  };
   const money = (amount: Minor) => formatMoney(amount, data.currency, i18n.language);
   // Each day's heading, then its expenses or extra income, newest first
   // (BR-DSH-06). The income list starts with the planned income, and the
@@ -277,6 +297,32 @@ export default function HomeScreen() {
     [t],
   );
 
+  /** Scrolls back up to the status cards, from the floating bar (BR-DSH-08). */
+  const scrollToCards = () =>
+    listRef.current?.scrollToOffset({ offset: 0, animated: !reduceMotion });
+
+  /**
+   * Renders one of the status cards, or, `compact`, the floating bar showing
+   * it (BR-DSH-07, BR-DSH-08).
+   */
+  const statusCard = (key: (typeof STATUS_CARDS)[number], compact = false) => {
+    if (!data.status || !data.week || !data.records || !data.summary) {
+      return null;
+    }
+    // Tapping the bar scrolls back up to the cards.
+    const bar = compact ? { onPress: scrollToCards } : undefined;
+    switch (key) {
+      case 'today':
+        return <TodayCard status={held ?? data.status} money={money} compact={bar} />;
+      case 'week':
+        return (
+          <WeekCard status={data.week} period={data.records.period} money={money} compact={bar} />
+        );
+      case 'period':
+        return <PeriodCard summary={data.summary} money={money} compact={bar} />;
+    }
+  };
+
   const header = (
     <View onLayout={room.onHeaderLayout} className="gap-6 pb-3">
       <View className="flex-row items-center justify-between gap-2">
@@ -309,51 +355,55 @@ export default function HomeScreen() {
       {data.records && data.summary ? (
         <>
           {data.status && data.week ? (
-            // Keyed by period, so another period starts on today again.
-            <CardPager
-              key={`status-${data.period?.id}`}
-              height="tallest"
-              showFirst={backToToday}
-              pages={[
-                {
-                  key: 'today',
-                  label: t('home.today'),
-                  card: (
-                    <TitledCard title={t('home.today')}>
-                      <TodayCard status={held ?? data.status} money={money} />
-                    </TitledCard>
-                  ),
-                },
-                {
-                  key: 'week',
-                  label: t('home.thisWeek'),
-                  card: (
-                    <TitledCard
-                      title={t('home.thisWeek')}
-                      detail={t('home.cardDays', {
-                        days: t('home.daysLeft', { count: data.week.daysLeft }),
-                      })}
-                    >
-                      <WeekCard status={data.week} period={data.records.period} money={money} />
-                    </TitledCard>
-                  ),
-                },
-                {
-                  key: 'period',
-                  label: t('home.thisPeriod'),
-                  card: (
-                    <TitledCard
-                      title={t('home.thisPeriod')}
-                      detail={t('home.cardDays', {
-                        days: t('home.daysLeft', { count: data.summary.daysLeft }),
-                      })}
-                    >
-                      <PeriodCard summary={data.summary} money={money} />
-                    </TitledCard>
-                  ),
-                },
-              ]}
-            />
+            <View
+              testID="status-cards"
+              onLayout={(event) => {
+                const { y, height } = event.nativeEvent.layout;
+                pagerBottom.current = y + height;
+              }}
+            >
+              <CardPager
+                key={`status-${data.period?.id}`}
+                height="tallest"
+                page={card}
+                onChange={setCard}
+                pages={[
+                  {
+                    key: 'today',
+                    label: t('home.today'),
+                    card: <TitledCard title={t('home.today')}>{statusCard('today')}</TitledCard>,
+                  },
+                  {
+                    key: 'week',
+                    label: t('home.thisWeek'),
+                    card: (
+                      <TitledCard
+                        title={t('home.thisWeek')}
+                        detail={t('home.cardDays', {
+                          days: t('home.daysLeft', { count: data.week.daysLeft }),
+                        })}
+                      >
+                        {statusCard('week')}
+                      </TitledCard>
+                    ),
+                  },
+                  {
+                    key: 'period',
+                    label: t('home.thisPeriod'),
+                    card: (
+                      <TitledCard
+                        title={t('home.thisPeriod')}
+                        detail={t('home.cardDays', {
+                          days: t('home.daysLeft', { count: data.summary.daysLeft }),
+                        })}
+                      >
+                        {statusCard('period')}
+                      </TitledCard>
+                    ),
+                  },
+                ]}
+              />
+            </View>
           ) : (
             data.result && (
               <ResultCard
@@ -503,6 +553,7 @@ export default function HomeScreen() {
       <ListSwitchProvider value={listSwitch}>
         <FlashList
           ref={listRef}
+          testID="home-list"
           data={items}
           keyExtractor={(item) => {
             switch (item.kind) {
@@ -525,6 +576,15 @@ export default function HomeScreen() {
           // Rows a filter adds or removes don't scroll the list: the header and chips stay still.
           maintainVisibleContentPosition={{ disabled: true }}
           onLayout={room.onLayout}
+          // The floating bar shows once the cards' bottom passes under it (BR-DSH-08).
+          onScroll={(event) => {
+            const bottom = pagerBottom.current;
+            setFloating(
+              bottom !== null &&
+                event.nativeEvent.contentOffset.y > 16 + bottom - FLOAT_TOP - FLOAT_HEIGHT,
+            );
+          }}
+          scrollEventThrottle={16}
           onContentSizeChange={room.onContentSizeChange}
           // Only a filtered expense list can be empty; the others always start with their planned items.
           ListEmptyComponent={
@@ -541,6 +601,30 @@ export default function HomeScreen() {
           }}
         />
       </ListSwitchProvider>
+
+      {/* The card in view, as a thin bar that floats at the top once the cards have scrolled away (BR-DSH-08). */}
+      {floating && data.status && (
+        <Animated.View
+          entering={floatIn}
+          exiting={floatOut}
+          style={{ top: insets.top + FLOAT_TOP }}
+          // Clipped to the pill, so the other cards show only while it is swiped.
+          className="absolute left-6 right-6 overflow-hidden rounded-full"
+        >
+          {/* Swiped like the cards, and kept on the same one; the cards' dots stand in for its own. */}
+          <CardPager
+            height="tallest"
+            dots={false}
+            page={card}
+            onChange={setCard}
+            pages={STATUS_CARDS.map((key) => ({
+              key,
+              label: key,
+              card: statusCard(key, true),
+            }))}
+          />
+        </Animated.View>
+      )}
 
       {/* Records are added to today, so only the current period offers it; it adds what the list shows. */}
       {data.records && data.current && (

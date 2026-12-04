@@ -17,15 +17,37 @@ import { useScreenFocused } from '@/lib/use-screen-focused';
 import { CountingText } from './counting-text';
 import { ringFillIn, ringMove, ringPing, useReduceMotion } from './motion';
 
-/** The canvas's side, with room around the ring for the dot's pulse, in points. */
-const SIZE = 96;
-const CENTER = SIZE / 2;
-/** The ring's radius and thickness. */
-const RADIUS = 32;
-const STROKE = 8;
-/** The dot at the arc's end, and how far its pulse grows. */
-const DOT = 6;
-const PING_REACH = 8;
+/**
+ * The ring's geometry for each size, in points: the canvas's side, with room
+ * around the ring for the dot's pulse; the ring's radius and thickness; the
+ * dot at the arc's end, its rim, and how far its pulse grows; and the share's
+ * text. `small` is the floating bar's (BR-DSH-08).
+ */
+const GEOMETRY = {
+  regular: {
+    size: 96,
+    radius: 32,
+    stroke: 8,
+    dot: 6,
+    rim: 2,
+    reach: 8,
+    ping: 2,
+    text: 'text-base',
+  },
+  small: {
+    size: 48,
+    radius: 17,
+    stroke: 4,
+    dot: 3.5,
+    rim: 1.5,
+    reach: 3,
+    ping: 1.5,
+    text: 'text-[10px]',
+  },
+} as const;
+
+/** How large a ring is drawn: `regular` on the cards, `small` on the floating bar. */
+export type RingSize = keyof typeof GEOMETRY;
 
 /** The ring's colors: the arc and dot follow the band of the allowance used (BR-DSH-01). */
 const COLORS = {
@@ -52,12 +74,19 @@ const TEXT = {
   critical: 'text-red-600 dark:text-red-400',
 } as const;
 
-/** The full circle the arc is trimmed from, starting at 3 o'clock; the group turns it to start at 12. */
-const circle = (() => {
+/**
+ * Builds the full circle the arc is trimmed from, starting at 3 o'clock; the group turns it to start at 12.
+ * @returns The circle's path for a ring of that size.
+ */
+const circleOf = (size: RingSize) => {
+  const { size: side, radius } = GEOMETRY[size];
   const builder = Skia.PathBuilder.Make();
-  builder.addCircle(CENTER, CENTER, RADIUS);
+  builder.addCircle(side / 2, side / 2, radius);
   return builder.detach();
-})();
+};
+
+/** Each size's circle, built once. */
+const CIRCLES = { regular: circleOf('regular'), small: circleOf('small') };
 
 /** What the ring and the amounts measure, e.g. today's spending against the daily allowance. */
 export interface AllowanceLabels {
@@ -77,6 +106,12 @@ interface DailyProps {
   money: (amount: Minor) => string;
   /** What they measure; today's spending against the daily allowance when omitted. */
   labels?: AllowanceLabels;
+}
+
+/** Props of `DailyRing`. */
+interface DailyRingProps extends DailyProps {
+  /** `regular` when omitted. */
+  size?: RingSize;
 }
 
 /**
@@ -126,9 +161,12 @@ const shareOf = (spent: Minor, allowance: Minor, locale: string) => {
  * share. With Reduce Motion it is in place at once, without the pulse,
  * which also pauses while the screen isn't in front. It reads as one element
  * to screen readers, e.g. "Spent today: ¥2,000, Daily allowance: ¥6,000, 33%"
- * (BR-NFR-07).
+ * (BR-NFR-07). `size="small"` draws it smaller and thinner, for the
+ * floating bar (BR-DSH-08).
  */
-export function DailyRing({ spent, allowance, money, labels }: DailyProps) {
+export function DailyRing({ spent, allowance, money, labels, size = 'regular' }: DailyRingProps) {
+  const { size: side, radius, stroke, dot, rim, reach, ping, text } = GEOMETRY[size];
+  const center = side / 2;
   const { t, i18n } = useTranslation();
   const names = useLabels(labels);
   const colors = COLORS[useColorScheme() === 'dark' ? 'dark' : 'light'];
@@ -161,12 +199,12 @@ export function DailyRing({ spent, allowance, money, labels }: DailyProps) {
 
   // The dot sits at the arc's end, clockwise from 12 o'clock.
   const dotX = useDerivedValue(
-    () => CENTER + RADIUS * Math.cos(2 * Math.PI * filled.get() - Math.PI / 2),
+    () => center + radius * Math.cos(2 * Math.PI * filled.get() - Math.PI / 2),
   );
   const dotY = useDerivedValue(
-    () => CENTER + RADIUS * Math.sin(2 * Math.PI * filled.get() - Math.PI / 2),
+    () => center + radius * Math.sin(2 * Math.PI * filled.get() - Math.PI / 2),
   );
-  const pulseRadius = useDerivedValue(() => DOT + pulse.get() * PING_REACH);
+  const pulseRadius = useDerivedValue(() => dot + pulse.get() * reach);
   const pulseOpacity = useDerivedValue(() => (1 - pulse.get()) * 0.6);
 
   return (
@@ -177,24 +215,24 @@ export function DailyRing({ spent, allowance, money, labels }: DailyProps) {
         second: t('home.labelled', { label: names.allowance, value: money(allowance) }),
         // The ring's color, in words (BR-NFR-07).
       })}, ${share.text}, ${t(`home.use.${use}`)}`}
-      style={{ width: SIZE, height: SIZE }}
+      style={{ width: side, height: side }}
       className="items-center justify-center"
     >
-      <Canvas style={{ position: 'absolute', width: SIZE, height: SIZE }}>
+      <Canvas style={{ position: 'absolute', width: side, height: side }}>
         <Circle
-          cx={CENTER}
-          cy={CENTER}
-          r={RADIUS}
+          cx={center}
+          cy={center}
+          r={radius}
           color={colors.track}
           style="stroke"
-          strokeWidth={STROKE}
+          strokeWidth={stroke}
         />
-        <Group transform={[{ rotate: -Math.PI / 2 }]} origin={vec(CENTER, CENTER)}>
+        <Group transform={[{ rotate: -Math.PI / 2 }]} origin={vec(center, center)}>
           <Path
-            path={circle}
+            path={CIRCLES[size]}
             color={accent}
             style="stroke"
-            strokeWidth={STROKE}
+            strokeWidth={stroke}
             strokeCap="round"
             end={filled}
           />
@@ -206,14 +244,22 @@ export function DailyRing({ spent, allowance, money, labels }: DailyProps) {
             r={pulseRadius}
             color={accent}
             style="stroke"
-            strokeWidth={2}
+            strokeWidth={ping}
             opacity={pulseOpacity}
           />
         )}
-        <Circle cx={dotX} cy={dotY} r={DOT} color={colors.rim} />
-        <Circle cx={dotX} cy={dotY} r={DOT - 2} color={accent} />
+        <Circle cx={dotX} cy={dotY} r={dot} color={colors.rim} />
+        <Circle cx={dotX} cy={dotY} r={dot - rim} color={accent} />
       </Canvas>
-      <Text className={`text-base font-bold ${TEXT[use]}`}>{share.text}</Text>
+      {/* Shrinks to stay inside the ring, e.g. "125%" at a large text size. */}
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={{ maxWidth: 2 * (radius - stroke / 2) }}
+        className={`${text} font-bold ${TEXT[use]}`}
+      >
+        {share.text}
+      </Text>
     </View>
   );
 }

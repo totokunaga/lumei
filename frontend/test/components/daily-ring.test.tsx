@@ -44,6 +44,19 @@ describe('DailyRing and DailyAmounts (BR-DSH-01)', () => {
     expect(outlines).toHaveLength(rings);
   });
 
+  it.each([
+    { name: 'on the cards', size: 'regular' as const, side: 96 },
+    { name: 'smaller on the floating bar (BR-DSH-08)', size: 'small' as const, side: 48 },
+  ])('draws the same ring and share $name', async ({ size, side }) => {
+    await render(<DailyRing spent={2_000} allowance={5_000} money={money} size={size} />);
+
+    const ring = screen.getByLabelText(
+      'Spent today: ¥2,000, Daily allowance: ¥5,000, 40%, on track',
+    );
+    expect(ring).toHaveStyle({ width: side, height: side });
+    expect(screen.getByText('40%')).toBeOnTheScreen();
+  });
+
   it('writes spent today against the allowance under the hero, hidden from screen readers', async () => {
     await render(<DailyAmounts spent={4_860} allowance={5_581} money={money} />);
 

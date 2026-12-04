@@ -5,23 +5,53 @@ import { allowanceUse, todayUse } from '@/domain/expense';
 import type { Minor } from '@/domain/money';
 import type { Period } from '@/domain/period';
 
-import { StatusCard } from './status-card';
+import { CompactStatusCard, StatusCard, type StatusCardProps } from './status-card';
+
+/** The floating bar's options: what tapping it does, e.g. scroll up to the cards. */
+type Compact = { onPress: () => void };
 
 /** Formats an amount in the account currency, e.g. 4865 as "¥4,865". */
 type Money = (amount: Minor) => string;
+
+/**
+ * Props every card takes: `compact` renders it as the floating bar, under its
+ * title, and says what tapping the bar does (BR-DSH-08).
+ */
+interface CardProps {
+  money: Money;
+  compact?: Compact;
+}
+
+/**
+ * Renders a card's numbers as the card, or, `compact`, as the floating bar under its title (BR-DSH-08).
+ */
+function Card({
+  compact,
+  title,
+  ...props
+}: StatusCardProps & { compact?: Compact; title: string }) {
+  return compact ? (
+    <CompactStatusCard {...props} title={title} onPress={compact.onPress} />
+  ) : (
+    <StatusCard {...props} />
+  );
+}
 
 /**
  * Renders today's numbers (BR-DSH-01, BR-DSH-02): remaining today as the hero, and today's spending against the daily
  * allowance as amounts and a ring. While the whole period is overspent, the
  * allowance shows 0 and the period's overspend becomes the hero, as a
  * negative amount under "Over for this period". The card is green below 65%
- * of the allowance, amber from 65%, and red from 80% (BR-DSH-01).
+ * of the allowance, amber from 65%, and red from 80% (BR-DSH-01). `compact`
+ * renders it as the floating bar instead (BR-DSH-08).
  */
-export function TodayCard({ status, money }: { status: TodayStatus; money: Money }) {
+export function TodayCard({ status, money, compact }: CardProps & { status: TodayStatus }) {
   const { t } = useTranslation();
   const periodOver = status.periodOverspend > 0;
   return (
-    <StatusCard
+    <Card
+      compact={compact}
+      title={t('home.today')}
       hero={
         periodOver
           ? {
@@ -57,16 +87,15 @@ export function WeekCard({
   status,
   period,
   money,
-}: {
-  status: WeekStatus;
-  period: Period;
-  money: Money;
-}) {
+  compact,
+}: CardProps & { status: WeekStatus; period: Period }) {
   const { t } = useTranslation();
   const periodOver = status.periodOverspend > 0;
   const over = periodOver || (status.remaining ?? 0) < 0;
   return (
-    <StatusCard
+    <Card
+      compact={compact}
+      title={t('home.thisWeek')}
       hero={
         periodOver
           ? {
@@ -102,10 +131,12 @@ export function WeekCard({
  * spent, in the same bands as today's card. The period's full summary is a
  * sheet the home screen's title opens (BR-DSH-03).
  */
-export function PeriodCard({ summary, money }: { summary: PeriodSummary; money: Money }) {
+export function PeriodCard({ summary, money, compact }: CardProps & { summary: PeriodSummary }) {
   const { t } = useTranslation();
   return (
-    <StatusCard
+    <Card
+      compact={compact}
+      title={t('home.thisPeriod')}
       hero={{
         label: t('home.remainingPeriod', { count: summary.daysLeft }),
         value: summary.budgetLeft,

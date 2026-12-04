@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { ScrollView } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -158,6 +159,64 @@ describe('HomeScreen', () => {
     expect(screen.getByRole('tab', { name: 'Show Today' })).toBeSelected();
     // The summary is a sheet the title opens, not part of any card (BR-DSH-03).
     expect(screen.queryByText('Planned income')).toBeNull();
+  });
+
+  it('floats the card in view as a thin bar, swiped like the cards, once they scroll away (BR-DSH-08)', async () => {
+    await finishedSetup();
+    await openUserDatabase(testUser.id);
+    await renderHome();
+    const cards = screen.getByTestId('status-cards');
+    await fireEvent(cards, 'layout', {
+      nativeEvent: { layout: { x: 0, y: 60, width: 342, height: 300 } },
+    });
+    /** Scrolls the home list to `y`, as a finger would. */
+    const scrollTo = (y: number) =>
+      fireEvent.scroll(screen.getByTestId('home-list'), {
+        nativeEvent: {
+          contentOffset: { x: 0, y },
+          contentSize: { width: 390, height: 3000 },
+          layoutMeasurement: { width: 390, height: 844 },
+        },
+      });
+    const remaining = 'Remaining today: ¥9,375';
+
+    // Only the card while it is in view.
+    await scrollTo(200);
+    expect(screen.getAllByLabelText(remaining)).toHaveLength(1);
+
+    // Past it, the bar shows the same number again under the card's title, with its ring.
+    await scrollTo(400);
+    expect(screen.getAllByLabelText(remaining)).toHaveLength(2);
+    expect(screen.getAllByLabelText(/^Spent today: ¥0, Daily allowance: ¥9,375/)).toHaveLength(2);
+    expect(screen.getAllByText('Today')).toHaveLength(2);
+    expect(screen.getByText('This week')).toBeOnTheScreen();
+    expect(screen.getByText('This period')).toBeOnTheScreen();
+
+    // Swiping the bar to the period's card moves the cards there too. Jest's
+    // window is 750 points wide, so a card and its gap are 750 − 2 × 24 + 12.
+    let bar = screen.getAllByLabelText(remaining).at(-1)!;
+    while (bar.type !== 'RCTScrollView') {
+      bar = bar.parent!;
+    }
+    await fireEvent(bar, 'momentumScrollEnd', {
+      nativeEvent: { contentOffset: { x: 2 * 714, y: 0 } },
+    });
+    expect(screen.getByRole('tab', { name: 'Show This period' })).toBeSelected();
+
+    // Tapping it scrolls back up to the cards, which then show the same card.
+    const scrolled = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    await act(async () => {});
+    scrolled.mockClear();
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Remaining this period (16 days): ¥150,000' }),
+    );
+    expect(scrolled).toHaveBeenCalledWith(expect.objectContaining({ y: 0 }));
+    scrolled.mockRestore();
+
+    // Back at the top, it goes.
+    await scrollTo(0);
+    expect(screen.queryByText('This period')).toBeNull();
+    expect(screen.getAllByLabelText(remaining)).toHaveLength(1);
   });
 
   it('updates as soon as an expense is saved (BR-DSH-04, BR-NFR-04)', async () => {
