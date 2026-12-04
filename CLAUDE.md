@@ -9,6 +9,8 @@
 | `infra/`    | AWS infrastructure                               |
 | `docs/`     | Documentation, including architecture diagrams   |
 
+CI (`.github/workflows/ci.yml`) runs `make lint` and `make test` in `backend/`, `bun run check` in `frontend/`, and the shortcut's Swift tests when the database or the shortcut changes.
+
 Read `docs/architecture/aws-infrastructure.md` before any change that touches more than one of these parts, or touches AWS resources.
 
 Documentation lives in the root `docs/` directory. Don't add `docs/` directories or `README.md` files inside `frontend/`, `backend/`, or `infra/`. Instructions for working on one part go in that part's own `CLAUDE.md` (e.g. `backend/CLAUDE.md`).

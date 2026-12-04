@@ -1,0 +1,58 @@
+# Runs each part's own checks on every push and pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - run: make lint
+      - run: make test
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+
+  # The iOS shortcut writes expenses with its own Swift code (BR-EXP-12), so a
+  # change to the database or the shortcut runs its tests against drizzle/.
+  shortcut:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dorny/paths-filter@v3
+        id: changes
+        with:
+          filters: |
+            shortcut:
+              - 'frontend/drizzle/**'
+              - 'frontend/src/db/**'
+              - 'frontend/src/domain/**'
+              - 'frontend/modules/expense-shortcut/**'
+      - if: steps.changes.outputs.shortcut == 'true'
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - if: steps.changes.outputs.shortcut == 'true'
+        working-directory: frontend/modules/expense-shortcut/intents
+        run: swift test
