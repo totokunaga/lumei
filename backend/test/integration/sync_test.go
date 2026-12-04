@@ -734,6 +734,29 @@ func TestPullChanges(t *testing.T) {
 			expectedStatus: http.StatusOK,
 		},
 		{
+			name: "200 archives a category deleted in the push that records an expense in it (BR-CAT-05)",
+			prepare: pushCategoryBatches(func() ([][]syncRow, string) {
+				category, expense, deleted := usedCategory()
+				// The expense comes last, but is applied before the deletion.
+				return [][]syncRow{{category}, {deleted, expense}}, category["id"].(string)
+			}, syncRow{"deleted_at": nil, "archived_at": syncBaseTime + 500}),
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name: "200 returns once the last version of a row a push applied twice",
+			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
+				t.Helper()
+
+				session := newGoogleSession(t, ts)
+				expense, edited, _ := expenseVersions()
+				push(t, ts, session.AccessToken, expense, edited)
+				return pullReq(session.AccessToken, 0), assertBody(pulled{
+					Rows: normalized(t, edited), Cursor: 2,
+				})
+			},
+			expectedStatus: http.StatusOK,
+		},
+		{
 			name: "200 brings back, archived, the deleted category of an expense pushed later (BR-CAT-05)",
 			prepare: pushCategoryBatches(func() ([][]syncRow, string) {
 				category, expense, deleted := usedCategory()
