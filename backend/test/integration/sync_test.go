@@ -1,8 +1,15 @@
 package integration
 
 import (
+	"bytes"
+	"cmp"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +19,164 @@ import (
 
 	"github.com/totokunaga/lumei/backend/internal/interface/generated"
 )
+
+// sharedCasesDir holds the push cases that the app's fake sync server runs
+// too (frontend/test/helpers/sync-server.test.ts), so the fake can't drift
+// from the API unnoticed.
+const sharedCasesDir = "../../testdata/sync"
+
+// sharedPushFile is a file of push cases.
+type sharedPushFile struct {
+	Description string `json:"description"`
+	// Defaults are the fields each row of a table starts with.
+	Defaults map[string]syncRow `json:"defaults"`
+	Cases    []sharedPushCase   `json:"cases"`
+}
+
+// sharedPushCase is one push and what it must do. Its rows name their IDs,
+// e.g. "coffee", and each name stands for a new row ID; "user" stands for the
+// user's ID. A time written {"after_now": ms} is that long after the API's
+// clock.
+type sharedPushCase struct {
+	Name string `json:"name"`
+	// Before are earlier pushes, each answered 200.
+	Before [][]syncRow `json:"before"`
+	// Push is the push to test.
+	Push []syncRow `json:"push"`
+	// Status is the push's response status, 200 when left out.
+	Status int `json:"status"`
+	// Error is the error code of a response other than 200.
+	Error string `json:"error"`
+	// Outcomes are the rows' outcomes, in order, as assertOutcomes takes them.
+	Outcomes []string `json:"outcomes"`
+	// Stored are fields of the rows stored after the push, by ID. A null row
+	// is one not stored at all.
+	Stored map[string]syncRow `json:"stored"`
+}
+
+// caseIDFields are the fields that hold a row ID.
+var caseIDFields = map[string]bool{"id": true, "category_id": true, "period_id": true}
+
+// caseRows turns the rows of a shared case into rows to push.
+type caseRows struct {
+	defaults map[string]syncRow
+	userID   string
+	ids      map[string]string
+	now      int64
+}
+
+// id returns the row ID a name stands for.
+func (c caseRows) id(name string) string {
+	if name == "user" {
+		return c.userID
+	}
+	if _, ok := c.ids[name]; !ok {
+		c.ids[name] = newRowID()
+	}
+	return c.ids[name]
+}
+
+// fields returns the fields with their named IDs and times from the clock
+// filled in.
+func (c caseRows) fields(fields syncRow) syncRow {
+	out := syncRow{}
+	for field, value := range fields {
+		switch v := value.(type) {
+		case string:
+			if caseIDFields[field] {
+				value = c.id(v)
+			}
+		case map[string]any:
+			value = c.now + int64(v["after_now"].(float64))
+		}
+		out[field] = value
+	}
+	return out
+}
+
+// rows returns the rows to push, each with its table's defaults.
+func (c caseRows) rows(rows []syncRow) []syncRow {
+	out := make([]syncRow, 0, len(rows))
+	for _, row := range rows {
+		full := syncRow{}
+		maps.Copy(full, c.defaults[row["table"].(string)])
+		maps.Copy(full, row)
+		out = append(out, c.fields(full))
+	}
+	return out
+}
+
+// sharedPushCases reads the push cases of a file in sharedCasesDir. Each case
+// pushes its earlier batches, then the push it tests, then pulls every change
+// to check the stored rows.
+func sharedPushCases(t *testing.T, file string) []testIntegrationInput {
+	t.Helper()
+
+	raw, err := os.ReadFile(filepath.Join(sharedCasesDir, file))
+	require.NoError(t, err)
+	var cases sharedPushFile
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	// A field the cases don't define fails the read, so a misspelled one can't go unnoticed.
+	decoder.DisallowUnknownFields()
+	require.NoError(t, decoder.Decode(&cases), file)
+	require.NotEmpty(t, cases.Cases, file)
+
+	tests := make([]testIntegrationInput, 0, len(cases.Cases))
+	for _, c := range cases.Cases {
+		status := cmp.Or(c.Status, http.StatusOK)
+		tests = append(tests, testIntegrationInput{
+			name: fmt.Sprintf("%d %s", status, c.Name),
+			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
+				t.Helper()
+
+				session := newGoogleSession(t, ts)
+				rows := caseRows{
+					defaults: cases.Defaults, userID: session.User.Id, ids: map[string]string{},
+					now: time.Now().UnixMilli(),
+				}
+				for _, batch := range c.Before {
+					push(t, ts, session.AccessToken, rows.rows(batch)...)
+				}
+				return pushReq(session.AccessToken, rows.rows(c.Push)...), func(t *testing.T, resp response) {
+					t.Helper()
+
+					if status == http.StatusOK {
+						assertOutcomes(c.Outcomes...)(t, resp)
+					} else {
+						assertErrorCode(c.Error)(t, resp)
+					}
+					assertStoredRows(t, pull(t, ts, session.AccessToken, 0), rows, c.Stored)
+				}
+			},
+			expectedStatus: status,
+		})
+	}
+	return tests
+}
+
+// assertStoredRows requires the latest pulled version of each named row to
+// have the wanted fields, or no row to be pulled for a null one.
+func assertStoredRows(t *testing.T, got pulled, rows caseRows, want map[string]syncRow) {
+	t.Helper()
+
+	latest := map[string]syncRow{}
+	for _, row := range got.Rows {
+		latest[row["id"].(string)] = row
+	}
+	for name, fields := range want {
+		row, found := latest[rows.id(name)]
+		if fields == nil {
+			assert.False(t, found, "%s is stored", name)
+			continue
+		}
+		if !assert.True(t, found, "%s isn't stored", name) {
+			continue
+		}
+		for field, value := range rows.fields(fields) {
+			assert.EqualValues(t, value, row[field], "%s.%s", name, field)
+		}
+	}
+}
 
 // outcomes describes each push result as "applied", "superseded", or
 // "rejected:<code>", in order.
@@ -67,45 +232,6 @@ func pushThen(
 			push(t, ts, session.AccessToken, batch...)
 		}
 		return pushReq(session.AccessToken, rows...), assertOutcomes(want...)
-	}
-}
-
-// pushCategoriesThenPull builds a case that pushes each batch of categories
-// in its own push, as separate syncs would. The case then pulls everything
-// and requires each category's stored name, by its index in the batches.
-func pushCategoriesThenPull(
-	batches [][]syncRow,
-	want []string,
-) func(*testing.T, *TestServer) (req, func(*testing.T, response)) {
-
-	return func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
-		t.Helper()
-
-		session := newGoogleSession(t, ts)
-		var ids []string
-		for _, batch := range batches {
-			push(t, ts, session.AccessToken, batch...)
-			for _, row := range batch {
-				ids = append(ids, row["id"].(string))
-			}
-		}
-		return pullReq(session.AccessToken, 0), func(t *testing.T, resp response) {
-			t.Helper()
-
-			names := map[string]any{}
-			for _, row := range decodePull(t, resp.body).Rows {
-				names[row["id"].(string)] = row["name"]
-			}
-			got := make([]any, len(ids))
-			for i, id := range ids {
-				got[i] = names[id]
-			}
-			wanted := make([]any, len(want))
-			for i, name := range want {
-				wanted[i] = name
-			}
-			assert.Equal(t, wanted, got)
-		}
 	}
 }
 
@@ -507,7 +633,7 @@ func TestPushChanges(t *testing.T) {
 		},
 	}
 
-	runIntegrationTestCases(t, tests)
+	runIntegrationTestCases(t, slices.Concat(tests, sharedPushCases(t, "category-names.json")))
 }
 
 func TestPullChanges(t *testing.T) {
@@ -654,51 +780,6 @@ func TestPullChanges(t *testing.T) {
 					Rows: normalized(t, rent, family, salary,
 						cleared.with(syncRow{"icon": nil}), clearedIncome.with(syncRow{"icon": nil})),
 					Cursor: 7,
-				})
-			},
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 renames a later category with a name in use, ignoring case and spaces (BR-CAT-04)",
-			prepare: pushCategoriesThenPull([][]syncRow{
-				{namedCategory("Coffee", syncBaseTime)},
-				{namedCategory(" coffee ", syncBaseTime)},
-				// Two rows in one push. The server applies them in order.
-				{namedCategory("Coffee", syncBaseTime), namedCategory("Tea", syncBaseTime)},
-			}, []string{"Coffee", "coffee (2)", "Coffee (3)", "Tea"}),
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 counts an archived category's name, but not a deleted one's (BR-CAT-03, BR-CAT-04)",
-			prepare: pushCategoriesThenPull([][]syncRow{
-				{
-					namedCategory("Coffee", syncBaseTime).with(syncRow{"archived_at": syncBaseTime}),
-					namedCategory("Tea", syncBaseTime).with(syncRow{"deleted_at": syncBaseTime}),
-				},
-				{namedCategory("Coffee", syncBaseTime), namedCategory("Tea", syncBaseTime)},
-			}, []string{"Coffee", "Tea", "Coffee (2)", "Tea"}),
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 counts on from a number already in the name (BR-CAT-04)",
-			prepare: pushCategoriesThenPull([][]syncRow{
-				{namedCategory("Coffee", syncBaseTime), namedCategory("Coffee (2)", syncBaseTime)},
-				{namedCategory("Coffee (2)", syncBaseTime), namedCategory("Coffee", syncBaseTime)},
-			}, []string{"Coffee", "Coffee (2)", "Coffee (3)", "Coffee (4)"}),
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "200 keeps the name of a category edited without renaming it (BR-CAT-04)",
-			prepare: func(t *testing.T, ts *TestServer) (req, func(*testing.T, response)) {
-				t.Helper()
-
-				session := newGoogleSession(t, ts)
-				category := namedCategory("Coffee", syncBaseTime)
-				edited := category.with(syncRow{"emoji": "☕", "updated_at": syncBaseTime + 1})
-				push(t, ts, session.AccessToken, category)
-				push(t, ts, session.AccessToken, edited)
-				return pullReq(session.AccessToken, 0), assertBody(pulled{
-					Rows: normalized(t, edited), Cursor: 2,
 				})
 			},
 			expectedStatus: http.StatusOK,

@@ -164,6 +164,19 @@ Each case is a `testIntegrationInput` (`test/integration/helpers_test.go`):
 - **Revoking sign-ins** (BR-ACC-05): the fake provider also serves Apple's and Google's token and revoke endpoints, and `TestMain` points the server at them with a test Apple key and Google secret. Sign in with `signInWithCode(t, ts, provider, idToken, newCode(kind))`. The code's kind (`codeValid`, `codeUnknown`, `codeAlreadyRevoked`, `codeUnavailable`, `codeRejected`) picks how the endpoints answer. `idp.wasRevoked(code)` tells whether its token was revoked.
 - **Access tokens:** `TestMain` generates the server's signing key (`signingKey`, passed as `AUTH_JWT_SIGNING_KEY`). To test the token check itself, build a token with `validAccessToken(email)`, change fields (`key`, `keyID`, `issuer`, `audience`, `subject`, `expiresAt`), and sign it with `signAccessToken(t, at)`. A signed token needs no database, so it also reaches handlers in cases that drop the database with `useDisposableDatabase`.
 
+### Shared sync cases
+
+`testdata/sync/` holds sync cases as JSON that the app's tests run too, so the API and the app can't drift apart:
+
+| File | Go test | App test |
+|------|---------|----------|
+| `wins.json` | `TestWins` (`internal/application/contract_test.go`) | `wins` (`frontend/test/domain/sync.test.ts`) |
+| `category-names.json` | `TestPushChanges` | the fake sync server (`frontend/test/helpers/sync-server.test.ts`) |
+
+When a sync rule changes, change its cases here, and the app's copy of the rule in the same change. The folder is in `backend/` because `make test` mounts only `backend/` into its container; the app reads it from `../backend/testdata/sync/`.
+
+A push case names its rows' IDs (`"coffee"`; `"user"` is the user's ID) and gives the earlier pushes in `before`, the push to test in `push`, and what it must do: `outcomes` (`"applied"`, `"rejected:future_change"`), or `status` and `error` for a failed push, and `stored`, the fields of the rows stored after it, by ID (`null` for a row not stored). Each row starts from its table's `defaults`. A time written `{"after_now": ms}` is that long after the API's clock. `sharedPushCase` in `test/integration/sync_test.go` lists the fields.
+
 ### Unit test case structs and runners
 
 Each layer has a `helpers_test.go` with a generic case struct and runner (see [Table-driven tests](#table-driven-tests-always)):

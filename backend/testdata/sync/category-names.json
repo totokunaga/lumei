@@ -1,0 +1,171 @@
+{
+  "description": "How a push numbers a category's name that another of the user's categories has (BR-CAT-04): names compare without case or the spaces around them, archived categories count and deleted ones don't, and the number counts on from one already in the name. The API tries no number above 999 (maxNameNumber in backend/internal/application/sync.go): when none is free, the push fails and stores none of its rows. The API (TestPushChanges in backend/test/integration/sync_test.go) and the app's fake sync server (frontend/test/helpers/sync-server.test.ts) both run these push cases (see backend/CLAUDE.md, Shared sync cases).",
+  "defaults": {
+    "categories": { "updated_at": 1000, "deleted_at": null, "emoji": "☕", "position": 0, "archived_at": null },
+    "expenses": {
+      "updated_at": 1000, "deleted_at": null, "amount": 1200, "date": "2026-11-05", "spent_at": 1000,
+      "is_big_purchase": false, "description": null, "latitude": null, "longitude": null
+    }
+  },
+  "cases": [
+    {
+      "name": "keeps a name no other category has (BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "tea", "name": "Tea" }]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "Coffee" }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "Coffee" } }
+    },
+    {
+      "name": "stores a name without the spaces around it (BR-CAT-04)",
+      "push": [{ "table": "categories", "id": "pushed", "name": "  Coffee  " }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "Coffee" } }
+    },
+    {
+      "name": "adds (2) to a name another category has, and keeps the first one's (BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "taken", "name": "Coffee" }]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "Coffee" }],
+      "outcomes": ["applied"],
+      "stored": { "taken": { "name": "Coffee" }, "pushed": { "name": "Coffee (2)" } }
+    },
+    {
+      "name": "compares names without case (BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "taken", "name": "Coffee" }]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "coffee" }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "coffee (2)" } }
+    },
+    {
+      "name": "compares names without case beyond ASCII (BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "taken", "name": "Café" }]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "CAFÉ" }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "CAFÉ (2)" } }
+    },
+    {
+      "name": "compares names without the spaces around them (BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "taken", "name": "Coffee" }]],
+      "push": [{ "table": "categories", "id": "pushed", "name": " Coffee " }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "Coffee (2)" } }
+    },
+    {
+      "name": "adds the next free number (BR-CAT-04)",
+      "before": [[
+        { "table": "categories", "id": "taken", "name": "Coffee" },
+        { "table": "categories", "id": "taken2", "name": "Coffee (2)" }
+      ]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "Coffee" }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "Coffee (3)" } }
+    },
+    {
+      "name": "counts on from a number already in the name (BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "taken", "name": "Coffee (2)" }]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "Coffee (2)" }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "Coffee (3)" } }
+    },
+    {
+      "name": "counts on past the numbers taken (BR-CAT-04)",
+      "before": [[
+        { "table": "categories", "id": "taken2", "name": "Coffee (2)" },
+        { "table": "categories", "id": "taken3", "name": "Coffee (3)" }
+      ]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "Coffee (2)" }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "Coffee (4)" } }
+    },
+    {
+      "name": "counts up from the number in the name, even when a lower one is free (BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "taken", "name": "Coffee (5)" }]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "Coffee (5)" }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "Coffee (6)" } }
+    },
+    {
+      "name": "reads a number only in brackets after a space (BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "taken", "name": "Coffee(2)" }]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "Coffee(2)" }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "Coffee(2) (2)" } }
+    },
+    {
+      "name": "counts an archived category's name (BR-CAT-03, BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "taken", "name": "Coffee", "archived_at": 1000 }]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "Coffee" }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "Coffee (2)" } }
+    },
+    {
+      "name": "doesn't count a deleted category's name (BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "gone", "name": "Coffee", "deleted_at": 1000 }]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "Coffee" }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "Coffee" } }
+    },
+    {
+      "name": "numbers the rows of one push in order (BR-CAT-04)",
+      "push": [
+        { "table": "categories", "id": "first", "name": "Coffee" },
+        { "table": "categories", "id": "second", "name": "coffee" },
+        { "table": "categories", "id": "tea", "name": "Tea" }
+      ],
+      "outcomes": ["applied", "applied", "applied"],
+      "stored": { "first": { "name": "Coffee" }, "second": { "name": "coffee (2)" }, "tea": { "name": "Tea" } }
+    },
+    {
+      "name": "keeps the name of a category edited without renaming it (BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "edited", "name": "Coffee" }]],
+      "push": [{ "table": "categories", "id": "edited", "name": "Coffee", "emoji": "🫘", "updated_at": 2000 }],
+      "outcomes": ["applied"],
+      "stored": { "edited": { "name": "Coffee", "emoji": "🫘" } }
+    },
+    {
+      "name": "numbers a category renamed to another's name (BR-CAT-04)",
+      "before": [[
+        { "table": "categories", "id": "taken", "name": "Coffee" },
+        { "table": "categories", "id": "renamed", "name": "Tea" }
+      ]],
+      "push": [{ "table": "categories", "id": "renamed", "name": "Coffee", "updated_at": 2000 }],
+      "outcomes": ["applied"],
+      "stored": { "taken": { "name": "Coffee" }, "renamed": { "name": "Coffee (2)" } }
+    },
+    {
+      "name": "tries numbers up to 999 (BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "taken", "name": "Coffee (998)" }]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "Coffee (998)" }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "Coffee (999)" } }
+    },
+    {
+      "name": "fails the push, storing none of its rows, when no number up to 999 is free (BR-CAT-04)",
+      "before": [[
+        { "table": "categories", "id": "taken", "name": "Coffee (998)" },
+        { "table": "categories", "id": "taken2", "name": "Coffee (999)" }
+      ]],
+      "push": [
+        { "table": "expenses", "id": "lunch", "category_id": "taken" },
+        { "table": "categories", "id": "pushed", "name": "Coffee (998)" }
+      ],
+      "status": 500,
+      "error": "internal_error",
+      "stored": { "lunch": null, "pushed": null }
+    },
+    {
+      "name": "fails the push for a taken name numbered 999 (BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "taken", "name": "Coffee (999)" }]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "Coffee (999)" }],
+      "status": 500,
+      "error": "internal_error",
+      "stored": { "pushed": null }
+    },
+    {
+      "name": "reads a number of 1000 or more as part of the name (BR-CAT-04)",
+      "before": [[{ "table": "categories", "id": "taken", "name": "Coffee (1000)" }]],
+      "push": [{ "table": "categories", "id": "pushed", "name": "Coffee (1000)" }],
+      "outcomes": ["applied"],
+      "stored": { "pushed": { "name": "Coffee (1000) (2)" } }
+    }
+  ]
+}

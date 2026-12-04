@@ -1,7 +1,10 @@
 // A fake of the sync API for one user, with the API's conflict rules and
 // change numbers, so tests can sync several device databases through it. See
-// docs/architecture/offline-sync.md.
+// docs/architecture/offline-sync.md. It runs the API's own cases in
+// backend/testdata/sync (test/helpers/sync-server.test.ts), so it can't drift
+// from the API unnoticed.
 import type { PullResponse, PushResponse, SyncRow } from '@/api/generated/model';
+import { nameKey } from '@/domain/category';
 import { wins } from '@/domain/sync';
 
 /** A row the fake server stores, with its change number. */
@@ -10,32 +13,41 @@ interface Stored {
   seq: number;
 }
 
+/** One more than the highest number a category's name gets, as on the API (`maxNameNumber`). */
+const MAX_NAME_NUMBER = 1000;
+
 /**
  * Gives a pushed category the next free number in its name when another
  * stored category has it, ignoring case and spaces, as the API does
- * (BR-CAT-04), e.g. "Coffee (2)".
- * @returns The row as the server stores it.
+ * (BR-CAT-04), e.g. "Coffee (2)". A name that ends in a number below 1000
+ * counts on from it; the API tries no number above 999.
+ * @returns The row as the server stores it, its name trimmed; null when
+ *   every number is taken, which fails the API's push.
  */
-const withFreeName = (row: SyncRow, rows: Map<string, Stored>): SyncRow => {
+const withFreeName = (row: SyncRow, rows: Map<string, Stored>): SyncRow | null => {
   if (row.table !== 'categories' || row.deleted_at) {
     return row;
   }
-  const key = (name: string) => name.trim().toLowerCase();
   const taken = new Set(
     [...rows.values()]
       .map((s) => s.row)
       .filter((r) => r.table === 'categories' && r.id !== row.id && !r.deleted_at)
-      .map((r) => key((r as { name: string }).name)),
+      .map((r) => nameKey((r as { name: string }).name)),
   );
   const name = row.name.trim();
-  const numbered = /^(.*\S) \((\d+)\)$/.exec(name);
-  const base = numbered ? numbered[1] : name;
-  let next = numbered ? Number(numbered[2]) + 1 : 2;
-  let candidate = name;
-  while (taken.has(key(candidate))) {
-    candidate = `${base} (${next++})`;
+  if (!taken.has(nameKey(name))) {
+    return { ...row, name };
   }
-  return { ...row, name: candidate };
+  const numbered = /^(.*\S) \((\d+)\)$/.exec(name);
+  const countsOn = numbered !== null && Number(numbered[2]) < MAX_NAME_NUMBER;
+  const base = countsOn ? numbered[1] : name;
+  for (let n = countsOn ? Number(numbered[2]) + 1 : 2; n < MAX_NAME_NUMBER; n++) {
+    const candidate = `${base} (${n})`;
+    if (!taken.has(nameKey(candidate))) {
+      return { ...row, name: candidate };
+    }
+  }
+  return null;
 };
 
 /**
@@ -68,12 +80,33 @@ const respond = (status: number, body: unknown) =>
  * @returns Its `mockApi` routes, and its stored rows to inspect.
  */
 export const fakeSyncServer = ({ pageSize = 500 } = {}) => {
-  const rows = new Map<string, Stored>();
+  let rows = new Map<string, Stored>();
   let seq = 0;
 
   const routes = {
     'POST /sync/push': (init: RequestInit | undefined, _url?: URL) => {
       const { rows: pushed } = JSON.parse(String(init?.body)) as { rows: SyncRow[] };
+      // A push is one transaction, as on the API: it writes to a draft, kept
+      // only if every row goes in.
+      const draft = new Map(rows);
+      let draftSeq = seq;
+      /**
+       * Stores a row in the draft as the next change, its name numbered if taken.
+       * @returns False when its name has no free number.
+       */
+      const save = (row: SyncRow): boolean => {
+        const named = withFreeName(row, draft);
+        if (!named) {
+          return false;
+        }
+        draftSeq += 1;
+        draft.set(`${row.table}/${row.id}`, { row: named, seq: draftSeq });
+        return true;
+      };
+      /** Answers as the API does when a push fails, which stores none of its rows. */
+      const failed = () =>
+        respond(500, { code: 'internal_error', message: 'something went wrong' });
+
       // Category deletions are applied after the push's other rows, as the API does (BR-CAT-05).
       const isCategoryDeletion = (row: SyncRow) => row.table === 'categories' && !!row.deleted_at;
       const order = [
@@ -82,8 +115,7 @@ export const fakeSyncServer = ({ pageSize = 500 } = {}) => {
       ];
       const outcomes = new Map<SyncRow, PushResponse['results'][number]>();
       for (const row of order) {
-        const key = `${row.table}/${row.id}`;
-        const stored = rows.get(key);
+        const stored = draft.get(`${row.table}/${row.id}`);
         const incoming = { updatedAt: row.updated_at, deletedAt: row.deleted_at };
         if (
           stored &&
@@ -92,12 +124,13 @@ export const fakeSyncServer = ({ pageSize = 500 } = {}) => {
           outcomes.set(row, { table: row.table, id: row.id, outcome: 'superseded' });
           continue;
         }
-        seq += 1;
-        rows.set(key, { row: withFreeName(keepUsedCategory(row, rows), rows), seq });
+        if (!save(keepUsedCategory(row, draft))) {
+          return failed();
+        }
         // An expense brings back its deleted category, archived (BR-CAT-05).
         const category =
           row.table === 'expenses' && !row.deleted_at
-            ? rows.get(`categories/${row.category_id}`)
+            ? draft.get(`categories/${row.category_id}`)
             : undefined;
         if (category?.row.table === 'categories' && category.row.deleted_at) {
           const revived = {
@@ -105,11 +138,14 @@ export const fakeSyncServer = ({ pageSize = 500 } = {}) => {
             deleted_at: null,
             archived_at: category.row.archived_at ?? category.row.deleted_at,
           };
-          seq += 1;
-          rows.set(`categories/${revived.id}`, { row: withFreeName(revived, rows), seq });
+          if (!save(revived)) {
+            return failed();
+          }
         }
         outcomes.set(row, { table: row.table, id: row.id, outcome: 'applied' });
       }
+      rows = draft;
+      seq = draftSeq;
       const results = pushed.map((row) => outcomes.get(row)!);
       return respond(200, { results });
     },

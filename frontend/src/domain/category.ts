@@ -15,7 +15,7 @@ interface NamedCategory {
  * around it, and in lower case, as the API compares them (BR-CAT-04).
  * @returns e.g. "coffee" for " Coffee ".
  */
-const nameKey = (name: string): string => name.trim().toLowerCase();
+export const nameKey = (name: string): string => name.trim().toLowerCase();
 
 /**
  * Checks whether another category, active or archived, already has the name,

@@ -154,6 +154,8 @@ The API and the device apply the same rules, so they always agree on which chang
 2. **Otherwise the most recent change wins:** the one with the later `updated_at`, which is when the user made the change by the device's clock, not when it reached the API (BR-OFF-05). The whole row wins, not single fields. A device whose clock is wrong can still win when it shouldn't, but only by up to 5 minutes: a row dated further ahead than that is `rejected`.
 3. **On a tie, the version the API already has wins,** so pushing again never changes the result.
 
+The API's `Wins` and the app's `wins` run the same cases, in `backend/testdata/sync/wins.json`. The app's fake of the API, which the app's sync tests run against, runs the API's push cases from the same folder. So a rule changed on one side only fails a test.
+
 Some rules come from requirements, not timestamps:
 
 | Situation | What happens |
