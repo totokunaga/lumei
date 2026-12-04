@@ -11,7 +11,7 @@ import { CloseButton } from '@/components/sheet-frame';
 import { type EditableItem, type SummaryRow, SummaryRows } from '@/components/summary-rows';
 import { useDataVersion } from '@/db/changes';
 import { database } from '@/db/client';
-import { readAccount, readPeriodItems, readPeriodRecords } from '@/db/records';
+import { readAccount, readPeriod, readPeriodView } from '@/db/records';
 import { useToday } from '@/db/use-today';
 import { periodSummary } from '@/domain/calculations';
 import { asOfDay, formatPeriodName, formatPeriodRange, inPeriod } from '@/domain/period';
@@ -39,15 +39,17 @@ export default function PeriodSummaryScreen() {
 
   const data = useMemo(() => {
     const db = database();
-    const period = readPeriodItems(db, id)?.period ?? null;
-    const records = period && readPeriodRecords(db, period.start);
-    const current = !!period && inPeriod(period, today);
+    // The period by its ID, then everything shown of it, each table read once.
+    const found = readPeriod(db, id);
+    const view = found && readPeriodView(db, found.start);
+    const period = view?.period ?? null;
+    const current = period !== null && inPeriod(period, today);
     return {
       currency: readAccount(db).currency,
       period,
       current,
       // A past period's totals as they stood at its end (BR-HIS-01).
-      summary: records && periodSummary(records, asOfDay(records.period, today)),
+      summary: view && periodSummary(view.records, asOfDay(view.period, today)),
     };
     // `version` changes with every write, so the records are read again then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
