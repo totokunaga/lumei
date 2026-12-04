@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useEffect, useRef } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef } from 'react';
 import Animated, {
   ReduceMotion,
   type SharedValue,
@@ -30,7 +30,8 @@ const ListSwitchContext = createContext<ListSwitch | null>(null);
  * toggle above them reads, e.g. from the right for income, after expenses.
  * @param shown The list shown now.
  * @param order Every list, as the toggle orders them.
- * @returns The switch, for `ListSwitchProvider`.
+ * @returns The switch, for `ListSwitchProvider`; the same object every
+ *   render, so the rows following it don't render again with the list.
  */
 export function useListSwitch<T>(shown: T, order: readonly T[]): ListSwitch {
   const progress = useSharedValue(1);
@@ -45,7 +46,7 @@ export function useListSwitch<T>(shown: T, order: readonly T[]): ListSwitch {
     progress.set(0);
     progress.set(withTiming(1, timing));
   }, [shown, order, progress, side]);
-  return { progress, side };
+  return useMemo(() => ({ progress, side }), [progress, side]);
 }
 
 /** Lets the `SwitchingRow`s inside follow `value`, from `useListSwitch`. */

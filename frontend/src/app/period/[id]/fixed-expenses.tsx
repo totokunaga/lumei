@@ -12,8 +12,9 @@ import { reorderFixedExpenses } from '@/db/records';
 import { usePeriodItems } from '@/db/use-period-items';
 import { incomeShareUse, shareOfIncome } from '@/domain/calculations';
 import { itemIcon } from '@/domain/emoji';
-import { type CurrencyCode, formatMoney, type Minor } from '@/domain/money';
+import { type CurrencyCode, type Minor } from '@/domain/money';
 import { periodAmount } from '@/domain/repeat';
+import { useMoney } from '@/lib/use-money';
 
 /**
  * Renders the sheet listing a period's fixed expenses (BR-INC-02), current
@@ -104,7 +105,7 @@ function IncomeShare({
   currency: CurrencyCode;
 }) {
   const { t, i18n } = useTranslation();
-  const money = (amount: number) => formatMoney(amount as Minor, currency, i18n.language);
+  const money = useMoney(currency);
   const share = shareOfIncome(total, income);
   const percent = new Intl.NumberFormat(i18n.language, {
     style: 'percent',

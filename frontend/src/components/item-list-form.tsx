@@ -13,12 +13,12 @@ import {
   amountToText,
   type CurrencyCode,
   formatAmountText,
-  formatMoney,
   type Minor,
   parseAmount,
 } from '@/domain/money';
 import type { Period } from '@/domain/period';
 import { chargesIn, defaultFirstCharge, type Repeat } from '@/domain/repeat';
+import { useMoney } from '@/lib/use-money';
 
 import { AmountInput } from './amount-input';
 import { CountingText } from './counting-text';
@@ -144,6 +144,7 @@ export function ItemListForm({
   editing,
 }: ItemListFormProps) {
   const { t, i18n } = useTranslation();
+  const money = useMoney(currency);
   const schema = useMemo(() => formSchema(currency), [currency]);
   const firstCharge = defaultFirstCharge(repeats.period, repeats.today);
   const blankRow: Row = { name: '', amount: '', note: '', repeat: repeatDraft(null, firstCharge) };
@@ -219,9 +220,7 @@ export function ItemListForm({
       footer={
         <CountingText
           value={total}
-          format={(amount) =>
-            t('setup.items.total', { amount: formatMoney(amount, currency, i18n.language) })
-          }
+          format={(amount) => t('setup.items.total', { amount: money(amount) })}
           className="pb-1 text-center text-base font-semibold text-gray-500 dark:text-gray-400"
         />
       }
@@ -257,10 +256,8 @@ export function ItemListForm({
                 {rowName(item.index)}
               </Text>
               <Text className="text-base text-gray-500 dark:text-gray-400">
-                {formatMoney(
+                {money(
                   parseAmount(rows[item.index]?.amount ?? '', currency, { allowZero: true }) ?? 0,
-                  currency,
-                  i18n.language,
                 )}
               </Text>
             </>

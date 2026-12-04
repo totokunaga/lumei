@@ -9,17 +9,12 @@ import { z } from 'zod';
 import { AmountInput } from '@/components/amount-input';
 import { CountingText } from '@/components/counting-text';
 import { SetupStep } from '@/components/setup-step';
-import {
-  amountToText,
-  type CurrencyCode,
-  formatAmountText,
-  formatMoney,
-  parseAmount,
-} from '@/domain/money';
+import { amountToText, type CurrencyCode, formatAmountText, parseAmount } from '@/domain/money';
 import { useDraftBudget } from '@/setup/budget';
 import { useSetupDraft } from '@/setup/draft';
 import { useSetupFlow } from '@/setup/navigation';
 import { ErrorText } from '@/components/error-text';
+import { useMoney } from '@/lib/use-money';
 
 /**
  * Builds the target's validation: an amount the currency allows, where 0 is
@@ -48,6 +43,7 @@ export default function TargetStep() {
   const { t, i18n } = useTranslation();
   const flow = useSetupFlow();
   const currency = useSetupDraft((s) => s.currency) ?? 'USD';
+  const money = useMoney(currency);
   const chosen = useSetupDraft((s) => s.savingTarget);
   const setSavingTarget = useSetupDraft((s) => s.setSavingTarget);
   const schema = useMemo(() => formSchema(currency), [currency]);
@@ -106,9 +102,7 @@ export default function TargetStep() {
       <View className="gap-2 rounded-3xl bg-gray-50 p-5 dark:bg-gray-950">
         <CountingText
           value={budget}
-          format={(amount) =>
-            t('setup.target.budget', { amount: formatMoney(amount, currency, i18n.language) })
-          }
+          format={(amount) => t('setup.target.budget', { amount: money(amount) })}
           className={`text-xl font-bold ${
             budget < 0 ? 'text-red-500' : 'text-black dark:text-white'
           }`}

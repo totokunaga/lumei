@@ -18,8 +18,8 @@ import { useToday } from '@/db/use-today';
 import { progressChart } from '@/domain/calculations';
 import type { IsoDate } from '@/domain/date';
 import { carriesBigPurchaseShare, formatDayHeading } from '@/domain/expense';
-import { formatMoney, type Minor } from '@/domain/money';
 import { inPeriod } from '@/domain/period';
+import { useMoney } from '@/lib/use-money';
 
 /**
  * Renders the sheet a tap on a day of the chart's last 5 days opens (BR-CHT-04): the day's
@@ -60,7 +60,7 @@ export default function DayScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date, today, version]);
 
-  const money = (amount: Minor) => formatMoney(amount, data.currency, i18n.language);
+  const money = useMoney(data.currency);
   const { day, expenses } = data;
   const stats =
     day?.spending && day.cumulative

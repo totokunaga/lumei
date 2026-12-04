@@ -4,8 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, useColorScheme, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { formatMoney, type CurrencyCode, type Minor } from '@/domain/money';
+import { type CurrencyCode, type Minor } from '@/domain/money';
 import { formatPeriodRange, type Period } from '@/domain/period';
+import { useMoney } from '@/lib/use-money';
 
 import { CountingText } from './counting-text';
 import { PressableScale } from './pressable-scale';
@@ -98,8 +99,7 @@ export function PeriodItemList({
   const insets = useSafeAreaInsets();
   const dark = useColorScheme() === 'dark';
 
-  /** Formats an amount in the account currency, e.g. "¥100,000". */
-  const money = (amount: Minor) => formatMoney(amount, currency, i18n.language);
+  const money = useMoney(currency);
 
   return (
     <View className="flex-1 bg-white dark:bg-black">

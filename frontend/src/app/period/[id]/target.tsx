@@ -14,15 +14,10 @@ import { database } from '@/db/client';
 import { saveSavingTarget } from '@/db/records';
 import { usePeriodItems } from '@/db/use-period-items';
 import { spendingBudget } from '@/domain/calculations';
-import {
-  amountToText,
-  type CurrencyCode,
-  formatAmountText,
-  formatMoney,
-  parseAmount,
-} from '@/domain/money';
+import { amountToText, type CurrencyCode, formatAmountText, parseAmount } from '@/domain/money';
 import { formatPeriodRange } from '@/domain/period';
 import { ErrorText } from '@/components/error-text';
+import { useMoney } from '@/lib/use-money';
 
 /**
  * Builds the target's validation: an amount the currency allows, where 0 is
@@ -52,6 +47,7 @@ export default function PeriodTargetScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { items, currency } = usePeriodItems(id);
+  const money = useMoney(currency);
   const schema = useMemo(() => formSchema(currency), [currency]);
   const { control, handleSubmit } = useForm<{ amount: string }>({
     resolver: zodResolver(schema),
@@ -122,9 +118,7 @@ export default function PeriodTargetScreen() {
       <View className="gap-2 rounded-3xl bg-gray-50 p-5 dark:bg-gray-950">
         <CountingText
           value={budget}
-          format={(amount) =>
-            t('setup.target.budget', { amount: formatMoney(amount, currency, i18n.language) })
-          }
+          format={(amount) => t('setup.target.budget', { amount: money(amount) })}
           className={`text-xl font-bold ${budget < 0 ? 'text-red-500' : 'text-black dark:text-white'}`}
         />
         {budget < 0 && (

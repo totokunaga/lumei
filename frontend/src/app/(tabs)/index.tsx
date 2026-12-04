@@ -42,7 +42,7 @@ import {
 } from '@/domain/calculations';
 import type { IsoDate } from '@/domain/date';
 import { formatDayHeading, groupByDay, todayUse } from '@/domain/expense';
-import { formatMoney, type Minor } from '@/domain/money';
+import type { Minor } from '@/domain/money';
 import { formatPeriodName, inPeriod } from '@/domain/period';
 import { periodAmount } from '@/domain/repeat';
 import {
@@ -55,6 +55,7 @@ import {
 import { takeExpenseAdded } from '@/lib/expense-added';
 import { floatingButtonBottom, TAB_BAR_CLEARANCE } from '@/lib/layout';
 import { useScrollRoom } from '@/lib/scroll-room';
+import { useMoney } from '@/lib/use-money';
 import { useScreenFocused } from '@/lib/use-screen-focused';
 
 /** Home's lists under the cards, in the toggle's order (BR-DSH-06). */
@@ -234,7 +235,7 @@ export default function HomeScreen() {
     // Another period starts on today's card again.
     setCard(0);
   };
-  const money = (amount: Minor) => formatMoney(amount, data.currency, i18n.language);
+  const money = useMoney(data.currency);
   // Each day's heading, then its expenses or extra income, newest first
   // (BR-DSH-06). The income list starts with the planned income, and the
   // unfiltered expense list with the fixed expenses, which have no day or
@@ -278,9 +279,12 @@ export default function HomeScreen() {
     [t],
   );
   const openIncome = useCallback((id: string) => router.push(`/income/${id}`), [router]);
+  const periodId = data.period?.id;
   /** Opens the editor of the period's planned income or fixed expenses (BR-INC-01). */
-  const openItems = (of: 'income' | 'fixed-expenses') =>
-    data.period && router.push(`/period/${data.period.id}/${of}`);
+  const openItems = useCallback(
+    (of: 'income' | 'fixed-expenses') => periodId && router.push(`/period/${periodId}/${of}`),
+    [periodId, router],
+  );
   /** Opens a day of the chart: its numbers and its expenses (BR-CHT-04). */
   const openDay = useCallback((date: IsoDate) => router.push(`/day/${date}`), [router]);
   const removeIncome = useCallback(
@@ -473,70 +477,98 @@ export default function HomeScreen() {
     </View>
   );
 
-  /** Renders one row of the list under the cards. */
-  const renderRow = (item: ListItem): ReactNode => {
-    switch (item.kind) {
-      case 'day':
-        return (
-          <DayHeading
-            label={formatDayHeading(item.date, today, t, i18n.language)}
-            total={item.income ? t('home.plus', { amount: money(item.total) }) : money(item.total)}
-          />
-        );
-      case 'expense':
-        return (
-          <ExpenseRow
-            expense={item.expense}
-            today={today}
-            money={money}
-            onPress={openExpense}
-            onDelete={removeExpense}
-            first={item.first}
-            last={item.last}
-          />
-        );
-      case 'income':
-        return (
-          <IncomeRow
-            income={item.income}
-            today={today}
-            money={money}
-            onPress={openIncome}
-            onDelete={removeIncome}
-            first={item.first}
-            last={item.last}
-          />
-        );
-      case 'planned':
-        return item.of === 'income' ? (
-          <PlannedItems
-            title={t('home.planned')}
-            addLabel={t('home.addPlannedIncome')}
-            items={data.incomes}
-            money={money}
-            onPress={() => openItems('income')}
-          />
-        ) : (
-          <PlannedItems
-            title={t('home.fixedExpenses')}
-            addLabel={t('home.addFixedExpenses')}
-            items={data.fixedExpenses}
-            money={money}
-            onPress={() => openItems('fixed-expenses')}
-          />
-        );
-      case 'nothing':
-        return (
-          <Text className="px-1 pt-7 text-base text-gray-500 dark:text-gray-400">
-            {list === 'income'
-              ? t('home.noExtraIncome')
-              : data.current
-                ? t('home.noExpenses')
-                : t('home.noExpensesInPeriod')}
-          </Text>
-        );
-    }
-  };
+  /**
+   * Renders one row of the list under the cards. It keeps its identity while
+   * the rows' data does, so the list doesn't render its rows again for a
+   * change elsewhere on the screen.
+   */
+  const { incomes, fixedExpenses, current } = data;
+  const renderRow = useCallback(
+    (item: ListItem): ReactNode => {
+      switch (item.kind) {
+        case 'day':
+          return (
+            <DayHeading
+              label={formatDayHeading(item.date, today, t, i18n.language)}
+              total={
+                item.income ? t('home.plus', { amount: money(item.total) }) : money(item.total)
+              }
+            />
+          );
+        case 'expense':
+          return (
+            <ExpenseRow
+              expense={item.expense}
+              today={today}
+              money={money}
+              onPress={openExpense}
+              onDelete={removeExpense}
+              first={item.first}
+              last={item.last}
+            />
+          );
+        case 'income':
+          return (
+            <IncomeRow
+              income={item.income}
+              today={today}
+              money={money}
+              onPress={openIncome}
+              onDelete={removeIncome}
+              first={item.first}
+              last={item.last}
+            />
+          );
+        case 'planned':
+          return item.of === 'income' ? (
+            <PlannedItems
+              title={t('home.planned')}
+              addLabel={t('home.addPlannedIncome')}
+              items={incomes}
+              money={money}
+              onPress={() => openItems('income')}
+            />
+          ) : (
+            <PlannedItems
+              title={t('home.fixedExpenses')}
+              addLabel={t('home.addFixedExpenses')}
+              items={fixedExpenses}
+              money={money}
+              onPress={() => openItems('fixed-expenses')}
+            />
+          );
+        case 'nothing':
+          return (
+            <Text className="px-1 pt-7 text-base text-gray-500 dark:text-gray-400">
+              {list === 'income'
+                ? t('home.noExtraIncome')
+                : current
+                  ? t('home.noExpenses')
+                  : t('home.noExpensesInPeriod')}
+            </Text>
+          );
+      }
+    },
+    [
+      today,
+      t,
+      i18n.language,
+      money,
+      openExpense,
+      removeExpense,
+      openIncome,
+      removeIncome,
+      openItems,
+      incomes,
+      fixedExpenses,
+      current,
+      list,
+    ],
+  );
+  const renderItem = useCallback(
+    ({ item }: { item: ListItem }) => <SwitchingRow>{renderRow(item)}</SwitchingRow>,
+    [renderRow],
+  );
 
   return (
     <View className="flex-1 bg-white dark:bg-black">
@@ -561,7 +593,7 @@ export default function HomeScreen() {
             }
           }}
           getItemType={(item) => item.kind}
-          renderItem={({ item }) => <SwitchingRow>{renderRow(item)}</SwitchingRow>}
+          renderItem={renderItem}
           ListHeaderComponent={header}
           ListFooterComponent={<View style={{ height: room.spacer }} />}
           // Rows a filter adds or removes don't scroll the list: the header and chips stay still.

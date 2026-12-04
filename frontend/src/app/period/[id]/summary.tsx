@@ -15,8 +15,8 @@ import { database } from '@/db/client';
 import { readAccount, readPeriodItems, readPeriodRecords } from '@/db/records';
 import { useToday } from '@/db/use-today';
 import { periodSummary } from '@/domain/calculations';
-import { formatMoney, type Minor } from '@/domain/money';
 import { formatPeriodName, formatPeriodRange, inPeriod } from '@/domain/period';
+import { useMoney } from '@/lib/use-money';
 
 /**
  * Renders the sheet the home screen's title opens (BR-DSH-03): the period's
@@ -54,7 +54,7 @@ export default function PeriodSummaryScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, today, version]);
 
-  const money = (amount: Minor) => formatMoney(amount, data.currency, i18n.language);
+  const money = useMoney(data.currency);
   const { period, summary, current } = data;
   // The summary in three groups: income, the saving target set aside from it,
   // then expenses. A row in the money bar has its part's dot.
