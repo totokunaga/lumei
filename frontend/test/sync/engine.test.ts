@@ -173,6 +173,41 @@ describe('syncOnce (BR-OFF-03 to BR-OFF-05)', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it('matches each answer to its row by table and ID, and keeps a row without one pending', async () => {
+    const server = fakeSyncServer();
+    const phone = await deviceWithSetup();
+    const unanswered = spend(phone, 1_200);
+    const rejected = spend(phone, 800);
+    mockApi({
+      ...server.routes,
+      'POST /sync/push': [
+        (init) => {
+          const { rows } = JSON.parse(String(init?.body)) as {
+            rows: { table: string; id: string }[];
+          };
+          // The answers come in reverse order, and none is for `unanswered`.
+          const results = rows
+            .filter((row) => row.id !== unanswered)
+            .reverse()
+            .map((row) => ({
+              table: row.table,
+              id: row.id,
+              outcome: row.id === rejected ? 'rejected' : 'applied',
+              ...(row.id === rejected ? { code: 'invalid_row' } : {}),
+            }));
+          return json(200, { results })();
+        },
+        offline,
+      ],
+    });
+
+    await syncOnce(phone);
+
+    expect(expense(phone, rejected)).toMatchObject({ pending: true, syncError: 'invalid_row' });
+    expect(expense(phone, unanswered)).toMatchObject({ pending: true, syncError: null });
+    expect(countPendingChanges(phone)).toBe(2);
+  });
+
   it('keeps an edit made during the push pending, for the next push', async () => {
     const server = fakeSyncServer();
     const phone = await deviceWithSetup();

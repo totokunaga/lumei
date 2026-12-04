@@ -1,6 +1,6 @@
 // One sync cycle: push the device's pending changes, then pull other devices'
 // changes (BR-OFF-03 to BR-OFF-05). See docs/architecture/offline-sync.md.
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, getTableName, isNull } from 'drizzle-orm';
 
 import { PushOutcome, type SyncRow } from '@/api/generated/model';
 import { pullChanges, pushChanges } from '@/api/generated/sync/sync';
@@ -57,9 +57,17 @@ const readOutgoing = (db: Database): Outgoing[] =>
     .slice(0, PUSH_LIMIT);
 
 /**
- * Pushes every pending change, a batch at a time. A confirmed row stops being
- * pending, and a rejected one keeps its error, but only if it hasn't changed
- * since it was read: an edit made during the push goes in the next one.
+ * Names a row by its table and ID, which the API's answer to a push repeats.
+ * @returns e.g. `expenses 0199a6c5-…`.
+ */
+const rowKey = (table: string, id: string): string => `${table} ${id}`;
+
+/**
+ * Pushes every pending change, a batch at a time. Each answer goes to the row
+ * with its table and ID. A confirmed row stops being pending, and a rejected
+ * one keeps its error, but only if it hasn't changed since it was read: an
+ * edit made during the push goes in the next one. A row without an answer
+ * stays pending, for the next push.
  * @throws ApiError if the API answers with an error, or the network error.
  */
 const push = async (db: Database): Promise<void> => {
@@ -74,9 +82,15 @@ const push = async (db: Database): Promise<void> => {
     if (res.status !== 200) {
       throw new ApiError(`push answered ${res.status}`);
     }
+    const answers = new Map(
+      res.data.results.map((result) => [rowKey(result.table, result.id), result]),
+    );
     db.transaction((tx) => {
-      res.data.results.forEach((result, index) => {
-        const { table, row } = outgoing[index];
+      for (const { table, row } of outgoing) {
+        const result = answers.get(rowKey(getTableName(table), row.id));
+        if (!result) {
+          continue;
+        }
         const unchanged = and(eq(table.id, row.id), eq(table.localRev, row.localRev));
         if (result.outcome === PushOutcome.rejected) {
           tx.update(table)
@@ -86,7 +100,7 @@ const push = async (db: Database): Promise<void> => {
         } else {
           tx.update(table).set({ pending: false }).where(unchanged).run();
         }
-      });
+      }
     });
     notifyChange('sync');
   }
