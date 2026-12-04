@@ -1,8 +1,8 @@
 // Tells screens when the account's records change, so every number updates as
 // soon as an expense, income, fixed expense, or target is saved, online or
-// offline (BR-DSH-04, BR-NFR-04). Every write in `records.ts` announces
-// itself here, and so does the sync engine's (`src/sync/`), so changes pulled
-// from other devices show too.
+// offline (BR-DSH-04, BR-NFR-04). Every write in `records.ts` (`write`)
+// announces itself here, and so does the sync engine's (`src/sync/`), so
+// changes pulled from other devices show too.
 import { useSyncExternalStore } from 'react';
 
 /** Who made a change: the user on this device, or the sync engine. */

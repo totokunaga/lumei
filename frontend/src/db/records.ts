@@ -1,6 +1,19 @@
 // Reads and writes the account's records. Every write marks its rows pending,
 // so the sync engine uploads them (BR-OFF-03, BR-OFF-04).
-import { and, asc, count, desc, eq, gte, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 
 import type { BigPurchaseSpread, PeriodRecords } from '@/domain/calculations';
 import type { CategoryRename } from '@/domain/category';
@@ -31,6 +44,18 @@ import {
 /** The account settings as stored. */
 export type Settings = typeof settings.$inferSelect;
 
+/** One of the synced tables, which every write goes to. */
+type SyncedTable = (typeof syncedTables)[number];
+
+/** The sync columns, which only a `Writer` sets. */
+type SyncColumn = 'updatedAt' | 'deletedAt' | 'pending' | 'localRev' | 'syncError';
+
+/** A row the user created, without its sync columns. */
+type NewRecord<T extends SyncedTable> = Omit<T['$inferInsert'], SyncColumn>;
+
+/** The user's changes to a row: any of its columns but the ID and the sync columns. */
+type RecordChanges<T extends SyncedTable> = Partial<Omit<T['$inferInsert'], SyncColumn | 'id'>>;
+
 /**
  * Returns the sync columns of a row the user just created.
  * @param now When the user made the change, in milliseconds since the epoch.
@@ -44,7 +69,7 @@ const created = (now: number) => ({ updatedAt: now, pending: true, localRev: 1 }
  * again (see docs/architecture/offline-sync.md).
  * @param now When the user made the change, in milliseconds since the epoch.
  */
-const changed = (table: (typeof syncedTables)[number], now: number) => ({
+const changed = (table: SyncedTable, now: number) => ({
   updatedAt: now,
   pending: true,
   syncError: null,
@@ -52,41 +77,104 @@ const changed = (table: (typeof syncedTables)[number], now: number) => ({
 });
 
 /**
+ * A write's way to the account's records. Each row it inserts or changes
+ * gets the sync columns, so the sync engine uploads it (BR-OFF-03, BR-OFF-04).
+ */
+interface Writer {
+  /** The write's transaction, for the reads the write depends on. */
+  db: Database;
+  /**
+   * Inserts rows the user created, pending at revision 1.
+   * @param keepExisting Leaves a row whose ID is taken as it is, e.g. one
+   *   another device created with the same derived ID.
+   */
+  insertRecord: <T extends SyncedTable>(
+    table: T,
+    rows: NewRecord<T> | NewRecord<T>[],
+    options?: { keepExisting?: boolean },
+  ) => void;
+  /**
+   * Changes rows: pending again, at the next revision, with any rejection
+   * cleared, so they are pushed again.
+   * @param where The rows to change; every row of the table when omitted.
+   */
+  updateRecord: <T extends SyncedTable>(table: T, changes: RecordChanges<T>, where?: SQL) => void;
+  /**
+   * Deletes rows, keeping each as a marker so the deletion syncs (BR-OFF-05).
+   * @param where The rows to delete.
+   */
+  softDelete: (table: SyncedTable, where: SQL) => void;
+}
+
+/**
+ * Runs a write in one transaction, so its reads and writes see one state and
+ * a failure saves nothing. Screens showing records update straight away
+ * (BR-DSH-04, BR-NFR-04): once it commits, it announces the change, if it
+ * inserted or changed a row.
+ * @param now When the user made the change, in milliseconds since the epoch.
+ * @returns What `run` returns.
+ * @throws What `run` throws, or if a write fails; nothing is saved then.
+ */
+const write = <R>(db: Database, now: number, run: (writer: Writer) => R): R => {
+  let written = 0;
+  const result = db.transaction((tx) => {
+    /** Changes rows, counting them. */
+    const update = (table: SyncedTable, set: Record<string, unknown>, where?: SQL) => {
+      written += tx
+        .update(table)
+        .set({ ...set, ...changed(table, now) })
+        .where(where)
+        .returning({ id: table.id })
+        .all().length;
+    };
+    return run({
+      db: tx,
+      insertRecord: <T extends SyncedTable>(
+        table: T,
+        rows: NewRecord<T> | NewRecord<T>[],
+        { keepExisting = false } = {},
+      ) => {
+        const values = (Array.isArray(rows) ? rows : [rows]).map((row) => ({
+          ...row,
+          ...created(now),
+        }));
+        if (values.length === 0) {
+          return;
+        }
+        // A new record with its sync columns is a whole row, which TypeScript
+        // can't see through `Omit` on a generic table.
+        const insert = tx.insert(table).values(values as T['$inferInsert'][]);
+        written += (keepExisting ? insert.onConflictDoNothing() : insert)
+          .returning({ id: table.id })
+          .all().length;
+      },
+      updateRecord: update,
+      softDelete: (table, where) => update(table, { deletedAt: now }, where),
+    });
+  });
+  if (written > 0) {
+    notifyChange();
+  }
+  return result;
+};
+
+/**
  * Saves everything setup creates in one transaction, so a failure leaves no
  * half-finished account (BR-ACC-06).
  * @param now When setup finished, in milliseconds since the epoch.
  * @throws If a write fails; nothing is saved then.
  */
-export const saveSetup = (db: Database, records: SetupRecords, now: number): void => {
-  const sync = created(now);
-  db.transaction((tx) => {
-    tx.insert(settings)
-      .values({ ...records.settings, ...sync })
-      .run();
-    tx.insert(categories)
-      .values(records.categories.map((row) => ({ ...row, ...sync })))
-      .run();
-    tx.insert(periods)
-      .values({ ...records.period, ...sync })
-      .run();
-    if (records.incomes.length > 0) {
-      tx.insert(incomes)
-        .values(records.incomes.map((row) => ({ ...row, ...sync })))
-        .run();
-    }
-    if (records.fixedExpenses.length > 0) {
-      tx.insert(fixedExpenses)
-        .values(records.fixedExpenses.map((row) => ({ ...row, ...sync })))
-        .run();
-    }
+export const saveSetup = (db: Database, records: SetupRecords, now: number): void =>
+  write(db, now, (w) => {
+    w.insertRecord(settings, records.settings);
+    w.insertRecord(categories, records.categories);
+    w.insertRecord(periods, records.period);
+    w.insertRecord(incomes, records.incomes);
+    w.insertRecord(fixedExpenses, records.fixedExpenses);
     if (records.savingTarget) {
-      tx.insert(savingTargets)
-        .values({ ...records.savingTarget, ...sync })
-        .run();
+      w.insertRecord(savingTargets, records.savingTarget);
     }
   });
-  notifyChange();
-};
 
 /**
  * Reads the account settings.
@@ -313,12 +401,10 @@ export interface NewExpense {
  * @param now When the user saved it, in milliseconds since the epoch.
  * @throws If the write fails; nothing is saved then.
  */
-export const addExpense = (db: Database, expense: NewExpense, id: string, now: number): void => {
-  db.insert(expenses)
-    .values({ ...expense, id, date: expenseDate(expense.spentAt), ...created(now) })
-    .run();
-  notifyChange();
-};
+export const addExpense = (db: Database, expense: NewExpense, id: string, now: number): void =>
+  write(db, now, (w) =>
+    w.insertRecord(expenses, { ...expense, id, date: expenseDate(expense.spentAt) }),
+  );
 
 /**
  * Reads the latest period with its items, which the next period copies
@@ -394,52 +480,31 @@ const readLatestPeriod = (db: Database): PeriodRows | null => {
  *   or before setup has finished.
  * @throws If a write fails; nothing is saved then.
  */
-export const ensureCurrentPeriod = (db: Database, today: IsoDate, now: number): number => {
-  const account = readSettings(db);
-  const latest = readLatestPeriod(db);
-  if (!account || !latest) {
-    return 0;
-  }
-  const newPeriods = nextPeriods(latest, {
-    userId: account.id,
-    startDay: account.periodStartDay,
-    today,
-    derivedId,
-    nextPeriodEnd: account.nextPeriodEnd,
-  });
-  if (newPeriods.length === 0) {
-    return 0;
-  }
-  const sync = created(now);
-  db.transaction((tx) => {
+export const ensureCurrentPeriod = (db: Database, today: IsoDate, now: number): number =>
+  write(db, now, (w) => {
+    const account = readSettings(w.db);
+    const latest = readLatestPeriod(w.db);
+    if (!account || !latest) {
+      return 0;
+    }
+    const newPeriods = nextPeriods(latest, {
+      userId: account.id,
+      startDay: account.periodStartDay,
+      today,
+      derivedId,
+      nextPeriodEnd: account.nextPeriodEnd,
+    });
+    const keepExisting = { keepExisting: true };
     for (const rows of newPeriods) {
-      tx.insert(periods)
-        .values({ ...rows.period, ...sync })
-        .onConflictDoNothing()
-        .run();
-      if (rows.incomes.length > 0) {
-        tx.insert(incomes)
-          .values(rows.incomes.map((row) => ({ ...row, ...sync })))
-          .onConflictDoNothing()
-          .run();
-      }
-      if (rows.fixedExpenses.length > 0) {
-        tx.insert(fixedExpenses)
-          .values(rows.fixedExpenses.map((row) => ({ ...row, ...sync })))
-          .onConflictDoNothing()
-          .run();
-      }
+      w.insertRecord(periods, rows.period, keepExisting);
+      w.insertRecord(incomes, rows.incomes, keepExisting);
+      w.insertRecord(fixedExpenses, rows.fixedExpenses, keepExisting);
       if (rows.savingTarget) {
-        tx.insert(savingTargets)
-          .values({ ...rows.savingTarget, ...sync })
-          .onConflictDoNothing()
-          .run();
+        w.insertRecord(savingTargets, rows.savingTarget, keepExisting);
       }
     }
+    return newPeriods.length;
   });
-  notifyChange();
-  return newPeriods.length;
-};
 
 /**
  * Counts the changes the API hasn't confirmed yet, across every table
@@ -475,16 +540,8 @@ export const countFailedChanges = (db: Database): number =>
  * allowances and period results don't change.
  * @param now When the user changed it, in milliseconds since the epoch.
  */
-export const setBigPurchaseSpread = (
-  db: Database,
-  spread: BigPurchaseSpread,
-  now: number,
-): void => {
-  db.update(settings)
-    .set({ bigPurchaseSpread: spread, ...changed(settings, now) })
-    .run();
-  notifyChange();
-};
+export const setBigPurchaseSpread = (db: Database, spread: BigPurchaseSpread, now: number): void =>
+  write(db, now, (w) => w.updateRecord(settings, { bigPurchaseSpread: spread }));
 
 /**
  * Reads the period containing a date.
@@ -514,29 +571,18 @@ export const changeStartDay = (
   choice: GapChoice,
   today: IsoDate,
   now: number,
-): void => {
-  const current = readPeriodOn(db, today);
-  if (!current) {
-    throw new Error('No period contains today');
-  }
-  const change = startDayChange(current, startDay, choice);
-  db.transaction((tx) => {
-    tx.update(settings)
-      .set({
-        periodStartDay: startDay,
-        nextPeriodEnd: change.nextPeriodEnd,
-        ...changed(settings, now),
-      })
-      .run();
+): void =>
+  write(db, now, (w) => {
+    const current = readPeriodOn(w.db, today);
+    if (!current) {
+      throw new Error('No period contains today');
+    }
+    const change = startDayChange(current, startDay, choice);
+    w.updateRecord(settings, { periodStartDay: startDay, nextPeriodEnd: change.nextPeriodEnd });
     if (change.currentEnd !== current.end) {
-      tx.update(periods)
-        .set({ endDate: change.currentEnd, ...changed(periods, now) })
-        .where(eq(periods.id, current.id))
-        .run();
+      w.updateRecord(periods, { endDate: change.currentEnd }, eq(periods.id, current.id));
     }
   });
-  notifyChange();
-};
 
 /**
  * A planned income item or fixed expense as the user edits it in its sheet
@@ -672,40 +718,22 @@ const reorderPeriodItems = (
   periodId: string,
   ids: readonly string[],
   now: number,
-): void => {
-  const current = new Map(
-    db
-      .select({ id: table.id, position: table.position })
-      .from(table)
-      .where(and(eq(table.periodId, periodId), isNull(table.deletedAt)))
-      .all()
-      .map((row) => [row.id, row.position]),
-  );
-  db.transaction((tx) => {
+): void =>
+  write(db, now, (w) => {
+    const current = new Map(
+      w.db
+        .select({ id: table.id, position: table.position })
+        .from(table)
+        .where(and(eq(table.periodId, periodId), isNull(table.deletedAt)))
+        .all()
+        .map((row) => [row.id, row.position]),
+    );
     ids.forEach((id, position) => {
       if (current.has(id) && current.get(id) !== position) {
-        tx.update(table)
-          .set({ position, ...changed(table, now) })
-          .where(eq(table.id, id))
-          .run();
+        w.updateRecord(table, { position }, eq(table.id, id));
       }
     });
   });
-  notifyChange();
-};
-
-/**
- * Deletes one of a period's items, keeping a marker for sync (BR-OFF-05).
- * @param now When the user deleted it, in milliseconds since the epoch.
- * @throws If the write fails; nothing is deleted then.
- */
-const deletePeriodItem = (db: Database, table: PeriodItemTable, id: string, now: number) => {
-  db.update(table)
-    .set({ deletedAt: now, ...changed(table, now) })
-    .where(eq(table.id, id))
-    .run();
-  notifyChange();
-};
 
 /**
  * Turns a period item's fields into the columns that store them.
@@ -758,18 +786,15 @@ export const addIncome = (
   item: PeriodItemFields,
   id: string,
   now: number,
-): void => {
-  db.insert(incomes)
-    .values({
+): void =>
+  write(db, now, (w) =>
+    w.insertRecord(incomes, {
       id,
       periodId,
-      position: nextPosition(db, incomes, periodId),
+      position: nextPosition(w.db, incomes, periodId),
       ...itemColumns(item),
-      ...created(now),
-    })
-    .run();
-  notifyChange();
-};
+    }),
+  );
 
 /**
  * Saves the user's changes to a planned income item: its icon, name, amount,
@@ -778,18 +803,10 @@ export const addIncome = (
  * @param now When the user saved it, in milliseconds since the epoch.
  * @throws If the write fails; nothing is saved then.
  */
-export const updateIncome = (
-  db: Database,
-  id: string,
-  item: PeriodItemFields,
-  now: number,
-): void => {
-  db.update(incomes)
-    .set({ ...itemColumns(item), ...changed(incomes, now) })
-    .where(and(eq(incomes.id, id), isNull(incomes.deletedAt)))
-    .run();
-  notifyChange();
-};
+export const updateIncome = (db: Database, id: string, item: PeriodItemFields, now: number): void =>
+  write(db, now, (w) =>
+    w.updateRecord(incomes, itemColumns(item), and(eq(incomes.id, id), isNull(incomes.deletedAt))),
+  );
 
 /**
  * Saves the user's order of a period's planned income (BR-INC-05). Only
@@ -812,13 +829,14 @@ export const reorderIncomes = (
  * @returns It as it was, for `restoreIncome`, or null if there is none.
  * @throws If the write fails; nothing is deleted then.
  */
-export const deleteIncome = (db: Database, id: string, now: number): StoredPeriodItem | null => {
-  const stored = readIncome(db, id);
-  if (stored) {
-    deletePeriodItem(db, incomes, id, now);
-  }
-  return stored;
-};
+export const deleteIncome = (db: Database, id: string, now: number): StoredPeriodItem | null =>
+  write(db, now, (w) => {
+    const stored = readIncome(w.db, id);
+    if (stored) {
+      w.softDelete(incomes, eq(incomes.id, id));
+    }
+    return stored;
+  });
 
 /**
  * Undoes a planned income item's deletion: saves it again in its old place,
@@ -833,18 +851,15 @@ export const restoreIncome = (
   deleted: StoredPeriodItem,
   id: string,
   now: number,
-): void => {
-  db.insert(incomes)
-    .values({
+): void =>
+  write(db, now, (w) =>
+    w.insertRecord(incomes, {
       id,
       periodId: deleted.periodId,
       position: deleted.position,
       ...itemColumns(deleted),
-      ...created(now),
-    })
-    .run();
-  notifyChange();
-};
+    }),
+  );
 
 /**
  * Reads a fixed expense to edit, with its icon and repeat (BR-INC-02, BR-INC-07).
@@ -884,18 +899,15 @@ export const addFixedExpense = (
   item: PeriodItemFields,
   id: string,
   now: number,
-): void => {
-  db.insert(fixedExpenses)
-    .values({
+): void =>
+  write(db, now, (w) =>
+    w.insertRecord(fixedExpenses, {
       id,
       periodId,
-      position: nextPosition(db, fixedExpenses, periodId),
+      position: nextPosition(w.db, fixedExpenses, periodId),
       ...itemColumns(item),
-      ...created(now),
-    })
-    .run();
-  notifyChange();
-};
+    }),
+  );
 
 /**
  * Saves the user's changes to a fixed expense: its icon, name, amount, note,
@@ -908,13 +920,14 @@ export const updateFixedExpense = (
   id: string,
   item: PeriodItemFields,
   now: number,
-): void => {
-  db.update(fixedExpenses)
-    .set({ ...itemColumns(item), ...changed(fixedExpenses, now) })
-    .where(and(eq(fixedExpenses.id, id), isNull(fixedExpenses.deletedAt)))
-    .run();
-  notifyChange();
-};
+): void =>
+  write(db, now, (w) =>
+    w.updateRecord(
+      fixedExpenses,
+      itemColumns(item),
+      and(eq(fixedExpenses.id, id), isNull(fixedExpenses.deletedAt)),
+    ),
+  );
 
 /**
  * Saves the user's order of a period's fixed expenses (BR-INC-05). Only
@@ -941,13 +954,14 @@ export const deleteFixedExpense = (
   db: Database,
   id: string,
   now: number,
-): StoredPeriodItem | null => {
-  const stored = readFixedExpense(db, id);
-  if (stored) {
-    deletePeriodItem(db, fixedExpenses, id, now);
-  }
-  return stored;
-};
+): StoredPeriodItem | null =>
+  write(db, now, (w) => {
+    const stored = readFixedExpense(w.db, id);
+    if (stored) {
+      w.softDelete(fixedExpenses, eq(fixedExpenses.id, id));
+    }
+    return stored;
+  });
 
 /**
  * Undoes a fixed expense's deletion: saves it again in its old place, as a
@@ -962,18 +976,15 @@ export const restoreFixedExpense = (
   deleted: StoredPeriodItem,
   id: string,
   now: number,
-): void => {
-  db.insert(fixedExpenses)
-    .values({
+): void =>
+  write(db, now, (w) =>
+    w.insertRecord(fixedExpenses, {
       id,
       periodId: deleted.periodId,
       position: deleted.position,
       ...itemColumns(deleted),
-      ...created(now),
-    })
-    .run();
-  notifyChange();
-};
+    }),
+  );
 
 /**
  * Sets a period's saving target (BR-TGT-01, BR-TGT-02); 0 clears it. The
@@ -986,24 +997,16 @@ export const saveSavingTarget = (
   periodId: string,
   amount: Minor,
   now: number,
-): void => {
-  const id = derivedId(periodId, 'saving-target');
-  const stored = db.select().from(savingTargets).where(eq(savingTargets.id, id)).get();
-  if (stored?.amount === amount) {
-    return;
-  }
-  if (stored) {
-    db.update(savingTargets)
-      .set({ amount, ...changed(savingTargets, now) })
-      .where(eq(savingTargets.id, id))
-      .run();
-  } else {
-    db.insert(savingTargets)
-      .values({ id, periodId, amount, ...created(now) })
-      .run();
-  }
-  notifyChange();
-};
+): void =>
+  write(db, now, (w) => {
+    const id = derivedId(periodId, 'saving-target');
+    const stored = w.db.select().from(savingTargets).where(eq(savingTargets.id, id)).get();
+    if (!stored) {
+      w.insertRecord(savingTargets, { id, periodId, amount });
+    } else if (stored.amount !== amount) {
+      w.updateRecord(savingTargets, { amount }, eq(savingTargets.id, id));
+    }
+  });
 
 /** An expense as the edit form shows it (BR-EXP-06). */
 export type StoredExpense = typeof expenses.$inferSelect;
@@ -1038,27 +1041,27 @@ export const readCategory = (db: Database, id: string): Category | null =>
  * @param now When the user saved it, in milliseconds since the epoch.
  * @throws If the write fails; nothing is saved then.
  */
-export const updateExpense = (db: Database, id: string, expense: NewExpense, now: number): void => {
-  const stored = readExpense(db, id);
-  if (!stored) {
-    return;
-  }
-  db.update(expenses)
-    .set({
-      amount: expense.amount,
-      categoryId: expense.categoryId,
-      spentAt: expense.spentAt,
-      isBigPurchase: expense.isBigPurchase,
-      description: expense.description ?? null,
-      latitude: expense.latitude ?? null,
-      longitude: expense.longitude ?? null,
-      date: expense.spentAt === stored.spentAt ? stored.date : expenseDate(expense.spentAt),
-      ...changed(expenses, now),
-    })
-    .where(eq(expenses.id, id))
-    .run();
-  notifyChange();
-};
+export const updateExpense = (db: Database, id: string, expense: NewExpense, now: number): void =>
+  write(db, now, (w) => {
+    const stored = readExpense(w.db, id);
+    if (!stored) {
+      return;
+    }
+    w.updateRecord(
+      expenses,
+      {
+        amount: expense.amount,
+        categoryId: expense.categoryId,
+        spentAt: expense.spentAt,
+        isBigPurchase: expense.isBigPurchase,
+        description: expense.description ?? null,
+        latitude: expense.latitude ?? null,
+        longitude: expense.longitude ?? null,
+        date: expense.spentAt === stored.spentAt ? stored.date : expenseDate(expense.spentAt),
+      },
+      eq(expenses.id, id),
+    );
+  });
 
 /**
  * Deletes an expense (BR-EXP-06). The row stays as a deletion marker, so the
@@ -1066,18 +1069,14 @@ export const updateExpense = (db: Database, id: string, expense: NewExpense, now
  * @param now When the user deleted it, in milliseconds since the epoch.
  * @returns The expense as it was, for `restoreExpense`, or null if there is none.
  */
-export const deleteExpense = (db: Database, id: string, now: number): StoredExpense | null => {
-  const stored = readExpense(db, id);
-  if (!stored) {
-    return null;
-  }
-  db.update(expenses)
-    .set({ deletedAt: now, ...changed(expenses, now) })
-    .where(eq(expenses.id, id))
-    .run();
-  notifyChange();
-  return stored;
-};
+export const deleteExpense = (db: Database, id: string, now: number): StoredExpense | null =>
+  write(db, now, (w) => {
+    const stored = readExpense(w.db, id);
+    if (stored) {
+      w.softDelete(expenses, eq(expenses.id, id));
+    }
+    return stored;
+  });
 
 /**
  * Undoes a deletion (BR-EXP-06): saves the deleted expense again, as a new
@@ -1092,9 +1091,9 @@ export const restoreExpense = (
   deleted: StoredExpense,
   id: string,
   now: number,
-): void => {
-  db.insert(expenses)
-    .values({
+): void =>
+  write(db, now, (w) =>
+    w.insertRecord(expenses, {
       id,
       amount: deleted.amount,
       categoryId: deleted.categoryId,
@@ -1104,11 +1103,8 @@ export const restoreExpense = (
       description: deleted.description,
       latitude: deleted.latitude,
       longitude: deleted.longitude,
-      ...created(now),
-    })
-    .run();
-  notifyChange();
-};
+    }),
+  );
 
 /**
  * Finds the periods just before and after one, for stepping through them
@@ -1216,12 +1212,10 @@ export const addExtraIncome = (
   income: NewExtraIncome,
   id: string,
   now: number,
-): void => {
-  db.insert(extraIncomes)
-    .values({ ...income, id, date: expenseDate(income.receivedAt), ...created(now) })
-    .run();
-  notifyChange();
-};
+): void =>
+  write(db, now, (w) =>
+    w.insertRecord(extraIncomes, { ...income, id, date: expenseDate(income.receivedAt) }),
+  );
 
 /**
  * Reads extra income to edit.
@@ -1246,21 +1240,22 @@ export const updateExtraIncome = (
   id: string,
   income: NewExtraIncome,
   now: number,
-): void => {
-  const stored = readExtraIncome(db, id);
-  if (!stored) {
-    return;
-  }
-  db.update(extraIncomes)
-    .set({
-      ...income,
-      date: income.receivedAt === stored.receivedAt ? stored.date : expenseDate(income.receivedAt),
-      ...changed(extraIncomes, now),
-    })
-    .where(eq(extraIncomes.id, id))
-    .run();
-  notifyChange();
-};
+): void =>
+  write(db, now, (w) => {
+    const stored = readExtraIncome(w.db, id);
+    if (!stored) {
+      return;
+    }
+    w.updateRecord(
+      extraIncomes,
+      {
+        ...income,
+        date:
+          income.receivedAt === stored.receivedAt ? stored.date : expenseDate(income.receivedAt),
+      },
+      eq(extraIncomes.id, id),
+    );
+  });
 
 /**
  * Deletes extra income, keeping a marker for sync (BR-INC-06, BR-OFF-05).
@@ -1271,18 +1266,14 @@ export const deleteExtraIncome = (
   db: Database,
   id: string,
   now: number,
-): StoredExtraIncome | null => {
-  const stored = readExtraIncome(db, id);
-  if (!stored) {
-    return null;
-  }
-  db.update(extraIncomes)
-    .set({ deletedAt: now, ...changed(extraIncomes, now) })
-    .where(eq(extraIncomes.id, id))
-    .run();
-  notifyChange();
-  return stored;
-};
+): StoredExtraIncome | null =>
+  write(db, now, (w) => {
+    const stored = readExtraIncome(w.db, id);
+    if (stored) {
+      w.softDelete(extraIncomes, eq(extraIncomes.id, id));
+    }
+    return stored;
+  });
 
 /**
  * Undoes a deletion: saves the deleted income again as a new record, since
@@ -1295,19 +1286,16 @@ export const restoreExtraIncome = (
   deleted: StoredExtraIncome,
   id: string,
   now: number,
-): void => {
-  db.insert(extraIncomes)
-    .values({
+): void =>
+  write(db, now, (w) =>
+    w.insertRecord(extraIncomes, {
       id,
       amount: deleted.amount,
       date: deleted.date,
       receivedAt: deleted.receivedAt,
       description: deleted.description,
-      ...created(now),
-    })
-    .run();
-  notifyChange();
-};
+    }),
+  );
 
 /** A category as the Categories screen and its edit sheet show it (BR-CAT-02, BR-CAT-03). */
 export type ManagedCategory = Pick<
@@ -1391,24 +1379,16 @@ const nextCategoryPosition = (db: Database): number =>
  * @param now When the user saved it, in milliseconds since the epoch.
  * @throws If the write fails; nothing is saved then.
  */
-export const addCategory = (
-  db: Database,
-  fields: CategoryFields,
-  id: string,
-  now: number,
-): void => {
-  db.insert(categories)
-    .values({
+export const addCategory = (db: Database, fields: CategoryFields, id: string, now: number): void =>
+  write(db, now, (w) =>
+    w.insertRecord(categories, {
       id,
       name: fields.name.trim(),
       emoji: fields.emoji,
-      position: nextCategoryPosition(db),
+      position: nextCategoryPosition(w.db),
       archivedAt: null,
-      ...created(now),
-    })
-    .run();
-  notifyChange();
-};
+    }),
+  );
 
 /**
  * Renames a category or changes its emoji (BR-CAT-02). Its expenses show
@@ -1422,13 +1402,14 @@ export const updateCategory = (
   id: string,
   fields: CategoryFields,
   now: number,
-): void => {
-  db.update(categories)
-    .set({ name: fields.name.trim(), emoji: fields.emoji, ...changed(categories, now) })
-    .where(and(eq(categories.id, id), isNull(categories.deletedAt)))
-    .run();
-  notifyChange();
-};
+): void =>
+  write(db, now, (w) =>
+    w.updateRecord(
+      categories,
+      { name: fields.name.trim(), emoji: fields.emoji },
+      and(eq(categories.id, id), isNull(categories.deletedAt)),
+    ),
+  );
 
 /**
  * Archives a category, so it isn't offered for new expenses while past
@@ -1442,17 +1423,14 @@ export const setCategoryArchived = (
   id: string,
   archived: boolean,
   now: number,
-): void => {
-  db.update(categories)
-    .set(
-      archived
-        ? { archivedAt: now, ...changed(categories, now) }
-        : { archivedAt: null, position: nextCategoryPosition(db), ...changed(categories, now) },
-    )
-    .where(and(eq(categories.id, id), isNull(categories.deletedAt)))
-    .run();
-  notifyChange();
-};
+): void =>
+  write(db, now, (w) =>
+    w.updateRecord(
+      categories,
+      archived ? { archivedAt: now } : { archivedAt: null, position: nextCategoryPosition(w.db) },
+      and(eq(categories.id, id), isNull(categories.deletedAt)),
+    ),
+  );
 
 /**
  * Saves the user's order of the active categories: the order shown when
@@ -1462,22 +1440,17 @@ export const setCategoryArchived = (
  * @param now When the user reordered them, in milliseconds since the epoch.
  * @throws If a write fails; nothing is saved then.
  */
-export const reorderCategories = (db: Database, ids: readonly string[], now: number): void => {
-  const current = new Map(
-    readManagedCategories(db).active.map((category) => [category.id, category.position]),
-  );
-  db.transaction((tx) => {
+export const reorderCategories = (db: Database, ids: readonly string[], now: number): void =>
+  write(db, now, (w) => {
+    const current = new Map(
+      readManagedCategories(w.db).active.map((category) => [category.id, category.position]),
+    );
     ids.forEach((id, position) => {
       if (current.has(id) && current.get(id) !== position) {
-        tx.update(categories)
-          .set({ position, ...changed(categories, now) })
-          .where(eq(categories.id, id))
-          .run();
+        w.updateRecord(categories, { position }, eq(categories.id, id));
       }
     });
   });
-  notifyChange();
-};
 
 /**
  * Renames categories in one transaction, e.g. the default ones after the app
@@ -1491,20 +1464,16 @@ export const renameCategories = (
   db: Database,
   renames: readonly CategoryRename[],
   now: number,
-): void => {
-  if (renames.length === 0) {
-    return;
-  }
-  db.transaction((tx) => {
+): void =>
+  write(db, now, (w) => {
     for (const { id, name } of renames) {
-      tx.update(categories)
-        .set({ name, ...changed(categories, now) })
-        .where(and(eq(categories.id, id), ne(categories.name, name), isNull(categories.deletedAt)))
-        .run();
+      w.updateRecord(
+        categories,
+        { name },
+        and(eq(categories.id, id), ne(categories.name, name), isNull(categories.deletedAt)),
+      );
     }
   });
-  notifyChange();
-};
 
 /**
  * Counts the expenses that have a category, deleted ones left out, in every
@@ -1528,18 +1497,14 @@ export const countCategoryExpenses = (db: Database, id: string): number =>
  *   was already gone.
  * @throws If the write fails; nothing is deleted then.
  */
-export const deleteCategory = (db: Database, id: string, now: number): ManagedCategory | null => {
-  const stored = readManagedCategory(db, id);
-  if (!stored) {
-    return null;
-  }
-  db.update(categories)
-    .set({ deletedAt: now, ...changed(categories, now) })
-    .where(eq(categories.id, id))
-    .run();
-  notifyChange();
-  return stored;
-};
+export const deleteCategory = (db: Database, id: string, now: number): ManagedCategory | null =>
+  write(db, now, (w) => {
+    const stored = readManagedCategory(w.db, id);
+    if (stored) {
+      w.softDelete(categories, eq(categories.id, id));
+    }
+    return stored;
+  });
 
 /**
  * Undoes a category's deletion (BR-CAT-05): saves it again in its old place,
@@ -1554,16 +1519,13 @@ export const restoreCategory = (
   deleted: ManagedCategory,
   id: string,
   now: number,
-): void => {
-  db.insert(categories)
-    .values({
+): void =>
+  write(db, now, (w) =>
+    w.insertRecord(categories, {
       id,
       name: deleted.name,
       emoji: deleted.emoji,
       position: deleted.position,
       archivedAt: deleted.archivedAt,
-      ...created(now),
-    })
-    .run();
-  notifyChange();
-};
+    }),
+  );
