@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
@@ -461,5 +462,148 @@ func TestSyncRepository_ChangesAgainstPostgres(t *testing.T) {
 				return nil, err
 			}
 			return append(pulledIDs(first), pulledIDs(next)...), nil
+		})
+}
+
+// pushCost is what one push did: the statements it sent to the database,
+// BEGIN and COMMIT included, and how many rows got each outcome.
+type pushCost struct {
+	statements int
+	outcomes   map[application.PushOutcome]int
+}
+
+// pushBatches are the pushes of a case: the earlier ones set the account up,
+// and the last one is the push the case measures.
+type pushBatches func(userID string) (earlier [][]application.SyncRow, measured []application.SyncRow)
+
+// syncRowAt builds a row with an ID, dated ms milliseconds after a fixed
+// moment in the past.
+func syncRowAt(id string, ms int64, record application.SyncRecord) application.SyncRow {
+	return application.SyncRow{ID: id, UpdatedAt: 1_793_000_000_000 + ms, Record: record}
+}
+
+// fullPush is a 200-row push of every table, against an account that already
+// has settings, four categories, and 20 expenses. It edits rows the account
+// has, adds new ones, and deletes two categories: one that an expense still
+// has, which is archived instead (BR-CAT-05), and one that no expense has.
+func fullPush(userID string) (earlier [][]application.SyncRow, measured []application.SyncRow) {
+	settings := application.SettingsRecord{
+		Region: "jp", Currency: "JPY", PeriodStartDay: 25, BigPurchaseSpread: "daysLeft", SetupCompletedAt: 1,
+	}
+	categories := make([]application.SyncRow, 4)
+	for i := range categories {
+		categories[i] = syncRowAt(uuid.NewString(), 0, application.CategoryRecord{
+			Name: fmt.Sprintf("Category %d", i), Emoji: "🍔", Position: i,
+		})
+	}
+	expense := func(id string, ms int64, categoryID string) application.SyncRow {
+		return syncRowAt(id, ms, application.ExpenseRecord{
+			Amount: 1200, CategoryID: categoryID, Date: "2026-11-05", SpentAt: 1,
+		})
+	}
+	setup := append([]application.SyncRow{syncRowAt(userID, 0, settings)}, categories...)
+	stored := make([]application.SyncRow, 20)
+	for i := range stored {
+		stored[i] = expense(uuid.NewString(), 0, categories[i%3].ID)
+	}
+	setup = append(setup, stored...)
+
+	period := uuid.NewString()
+	deleted := func(row application.SyncRow) application.SyncRow {
+		at := row.UpdatedAt + 1
+		row.UpdatedAt, row.DeletedAt = at, &at
+		return row
+	}
+	settings.PeriodStartDay, settings.BigPurchaseSpread = 1, "wholePeriod"
+	measured = make([]application.SyncRow, 0, application.MaxPushRows)
+	measured = append(measured,
+		syncRowAt(userID, 1, settings),
+		syncRowAt(period, 1, application.PeriodRecord{StartDate: "2026-11-01", EndDate: "2026-11-30"}),
+		syncRowAt(uuid.NewString(), 1, application.SavingTargetRecord{PeriodID: period, Amount: 10000}),
+		// Renames two categories, and deletes one an expense has and one no expense has.
+		syncRowAt(categories[0].ID, 1, application.CategoryRecord{Name: "Food", Emoji: "🍔"}),
+		syncRowAt(categories[1].ID, 1, application.CategoryRecord{Name: "Fun", Emoji: "🎉", Position: 1}),
+		deleted(categories[2]),
+		deleted(categories[3]),
+	)
+	for i := range 5 {
+		measured = append(measured, syncRowAt(uuid.NewString(), 1, application.CategoryRecord{
+			Name: fmt.Sprintf("New %d", i), Emoji: "☕", Position: 4 + i,
+		}))
+	}
+	for range 3 {
+		measured = append(measured, syncRowAt(uuid.NewString(), 1, application.IncomeRecord{
+			PeriodID: period, Name: "Salary", Amount: 300000,
+		}))
+	}
+	for range 5 {
+		measured = append(measured, syncRowAt(uuid.NewString(), 1, application.FixedExpenseRecord{
+			PeriodID: period, Name: "Rent", Amount: 85000,
+		}))
+	}
+	// Edits every stored expense, each staying in its category.
+	for i, row := range stored {
+		measured = append(measured, expense(row.ID, 2, categories[i%3].ID))
+	}
+	for range 150 {
+		measured = append(measured, expense(uuid.NewString(), 2, categories[0].ID))
+	}
+	for range 10 {
+		measured = append(measured, syncRowAt(uuid.NewString(), 2, application.ExtraIncomeRecord{
+			Amount: 3000, Date: "2026-11-01", ReceivedAt: 1,
+		}))
+	}
+	return [][]application.SyncRow{setup}, measured
+}
+
+func TestSyncRepository_ApplyAgainstPostgres(t *testing.T) {
+	t.Parallel()
+
+	tests := []testRepositoryInput[pushBatches, pushCost, pgSyncEnv]{
+		{
+			// A push holds the user's lock for its whole transaction, so each
+			// round trip delays the user's other devices too. The count is
+			// exact, so any change to it shows in review.
+			name:     "a push of 200 rows sends a fixed number of statements",
+			input:    fullPush,
+			postgres: true,
+			expectedOutput: pushCost{
+				statements: 585,
+				outcomes: map[application.PushOutcome]int{
+					application.OutcomeApplied: application.MaxPushRows,
+				},
+			},
+			assertFunc: assertOutput[pushCost],
+		},
+	}
+
+	runRepositoryTestCases(t, tests, newPGSyncEnv,
+		func(ctx context.Context, env pgSyncEnv, build pushBatches) (pushCost, error) {
+			userID, err := newTestUser(ctx, env.db)
+			if err != nil {
+				return pushCost{}, err
+			}
+			ctx = application.WithPrincipal(ctx, application.Principal{User: application.User{ID: userID}})
+			syncer := application.NewSyncer(env.repo, time.Now)
+
+			earlier, measured := build(userID.String())
+			for _, rows := range earlier {
+				if _, err := syncer.Push(ctx, rows); err != nil {
+					return pushCost{}, err
+				}
+			}
+			before := env.hook.count()
+			results, err := syncer.Push(ctx, measured)
+			if err != nil {
+				return pushCost{}, err
+			}
+			cost := pushCost{
+				statements: env.hook.count() - before,
+				outcomes:   map[application.PushOutcome]int{},
+			}
+			for _, r := range results {
+				cost.outcomes[r.Outcome]++
+			}
+			return cost, nil
 		})
 }
