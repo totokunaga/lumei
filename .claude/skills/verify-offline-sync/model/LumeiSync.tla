@@ -10,9 +10,8 @@
 (*    change counter (SyncRepository.Apply, SyncUsecase.Push);             *)
 (*  - the push's answer reaches the device later, or is lost (engine.ts    *)
 (*    `push`);                                                             *)
-(*  - a pull reads each table with its own SELECT, outside any             *)
-(*    transaction (SyncRepository.Changes), so each table read is its own  *)
-(*    step, categories before expenses as in `readers`;                    *)
+(*  - a pull reads every table in one snapshot, a read-only REPEATABLE    *)
+(*    READ transaction (SyncRepository.Changes), so the read is one step;  *)
 (*  - the device applies a pulled page and its cursor in one SQLite        *)
 (*    transaction (engine.ts `pull`, `applyPulled`).                       *)
 (***************************************************************************)
@@ -24,8 +23,7 @@ CONSTANTS
     Exps,             \* expense IDs
     SeedCats,         \* default categories every device has at start (BR-CAT-01)
     MaxClock,         \* bound: user changes are dated 2..MaxClock
-    MaxSeq,           \* bound: the API's change counter stops at MaxSeq
-    PullOneSnapshot   \* FALSE: as coded. TRUE: what-if, one snapshot per pull
+    MaxSeq            \* bound: the API's change counter stops at MaxSeq
 
 Recs == Cats \cup Exps
 NoCat == "none"
@@ -50,7 +48,7 @@ VARIABLES
 
 vars == <<srv, dev, pend, rev, cursor, phase, sent, buf, now, made>>
 
-Phases == {"idle", "push", "ack", "pullCats", "pullExps", "pullApply"}
+Phases == {"idle", "push", "ack", "pull", "pullApply"}
 
 TypeOK ==
     /\ phase \in [Devices -> Phases]
@@ -206,7 +204,7 @@ Outgoing(d) == {r \in Recs : pend[d][r]}
 PushDone(d) ==
     /\ phase[d] = "push"
     /\ Outgoing(d) = {}
-    /\ phase' = [phase EXCEPT ![d] = IF PullOneSnapshot THEN "pullExps" ELSE "pullCats"]
+    /\ phase' = [phase EXCEPT ![d] = "pull"]
     /\ buf' = [buf EXCEPT ![d] = [r \in Recs |-> NotRead]]
     /\ UNCHANGED <<srv, dev, pend, rev, cursor, sent, now, made>>
 
@@ -234,7 +232,7 @@ PushAnswered(d) ==
 \* (sent and buf are cleared whenever they are no longer read, so states
 \* that differ only in stale copies count as one.)
 CycleFails(d) ==
-    /\ phase[d] \in {"push", "ack", "pullCats", "pullExps", "pullApply"}
+    /\ phase[d] \in {"push", "ack", "pull", "pullApply"}
     /\ phase' = [phase EXCEPT ![d] = "idle"]
     /\ sent' = [sent EXCEPT ![d] = [r \in Recs |-> 0]]
     /\ buf' = [buf EXCEPT ![d] = [r \in Recs |-> NotRead]]
@@ -245,18 +243,10 @@ Read(d, R) ==
                     THEN [got |-> TRUE, row |-> srv.row[r], seq |-> srv.seq[r]]
                     ELSE buf[d][r]]
 
-\* SyncRepository.Changes: the categories SELECT (or, with
-\* PullOneSnapshot, every table at once).
-PullReadCategories(d) ==
-    /\ phase[d] = "pullCats"
-    /\ buf' = [buf EXCEPT ![d] = Read(d, Cats)]
-    /\ phase' = [phase EXCEPT ![d] = "pullExps"]
-    /\ UNCHANGED <<srv, dev, pend, rev, cursor, sent, now, made>>
-
-\* SyncRepository.Changes: the expenses SELECT, a separate statement.
-PullReadExpenses(d) ==
-    /\ phase[d] = "pullExps"
-    /\ buf' = [buf EXCEPT ![d] = Read(d, IF PullOneSnapshot THEN Recs ELSE Exps)]
+\* SyncRepository.Changes: every table's SELECT, in one snapshot.
+PullRead(d) ==
+    /\ phase[d] = "pull"
+    /\ buf' = [buf EXCEPT ![d] = Read(d, Recs)]
     /\ phase' = [phase EXCEPT ![d] = "pullApply"]
     /\ UNCHANGED <<srv, dev, pend, rev, cursor, sent, now, made>>
 
@@ -288,8 +278,7 @@ UserStep ==
 SyncStep ==
     \E d \in Devices :
         \/ StartCycle(d) \/ PushDone(d) \/ PushApplied(d) \/ PushAnswered(d)
-        \/ CycleFails(d) \/ PullReadCategories(d) \/ PullReadExpenses(d)
-        \/ PullApplied(d)
+        \/ CycleFails(d) \/ PullRead(d) \/ PullApplied(d)
 
 Next == UserStep \/ SyncStep
 

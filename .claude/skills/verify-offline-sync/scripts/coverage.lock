@@ -7,7 +7,7 @@ backend/internal/application/sync.go reviveCategory 5c9a874b7954a603
 backend/internal/application/sync.go Pull 02d70731b18d3eea
 backend/internal/application/sync.go Wins c6f9f6ac6370460c
 backend/internal/infrastructure/database/rdb/repository/sync.go Apply bb6739ad69572970
-backend/internal/infrastructure/database/rdb/repository/sync.go Changes dc99265917ee6e98
+backend/internal/infrastructure/database/rdb/repository/sync.go Changes 6c07bdc3d832fdbc
 backend/internal/infrastructure/database/rdb/repository/sync.go changesOf 584b6fb2f181bdc1
 backend/internal/infrastructure/database/rdb/repository/sync.go Save 52ee915283a81afa
 backend/internal/infrastructure/database/rdb/repository/sync.go CategoryInUse 8d1f97b3f871ee64
