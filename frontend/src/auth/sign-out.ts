@@ -1,11 +1,9 @@
-// Signing out of this device (BR-ACC-04): ends the session and deletes the
-// account's data from the device. Synced data stays on the server.
+// What signing out of this device would lose (BR-ACC-04). Signing out
+// (`useAuth`'s `signOut`) deletes the account's data from the device; synced
+// data stays on the server.
 import { database } from '@/db/client';
 import { countPendingChanges } from '@/db/records';
-import { useLocalData } from '@/db/store';
 import { requestSync } from '@/sync/scheduler';
-
-import { useAuth } from './store';
 
 /**
  * Tries to sync the changes the API hasn't confirmed, then counts the ones
@@ -17,16 +15,4 @@ export const syncBeforeSignOut = async (): Promise<number> => {
     await requestSync();
   }
   return countPendingChanges(database());
-};
-
-/**
- * Signs out and deletes the account's database from the device (BR-ACC-04).
- * Callers warn first when `syncBeforeSignOut()` leaves changes unsynced.
- */
-export const signOutOfDevice = async (): Promise<void> => {
-  const userId = useAuth.getState().session?.user.id;
-  await useAuth.getState().signOut();
-  if (userId) {
-    useLocalData.getState().forget(userId);
-  }
 };

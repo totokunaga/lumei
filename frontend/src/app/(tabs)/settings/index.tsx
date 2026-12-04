@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Alert, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { signOutOfDevice, syncBeforeSignOut } from '@/auth/sign-out';
+import { syncBeforeSignOut } from '@/auth/sign-out';
 import { useAuth } from '@/auth/store';
 import { LanguagePicker } from '@/components/language-picker';
 import { PressableScale } from '@/components/pressable-scale';
@@ -84,13 +84,17 @@ export default function SettingsScreen() {
     setSigningOut(true);
     const count = await syncBeforeSignOut();
     if (count === 0) {
-      void signOutOfDevice();
+      void useAuth.getState().signOut();
       return;
     }
     setSigningOut(false);
     Alert.alert(t('account.signOutTitle'), t('account.signOutUnsynced', { count }), [
       { text: t('account.cancel'), style: 'cancel' },
-      { text: t('account.signOut'), style: 'destructive', onPress: () => void signOutOfDevice() },
+      {
+        text: t('account.signOut'),
+        style: 'destructive',
+        onPress: () => void useAuth.getState().signOut(),
+      },
     ]);
   };
 

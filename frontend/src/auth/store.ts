@@ -56,7 +56,7 @@ interface AuthState {
   ) => Promise<void>;
   /** Signs out on the device after the account was deleted, forgetting its data (BR-ACC-05). */
   forgetDeleted: () => Promise<void>;
-  /** Ends the session on the server and on the device. */
+  /** Ends the session on the server and on the device, deleting the account's data (BR-ACC-04). */
   signOut: () => Promise<void>;
   /** Drops the session on the device after the API rejected it. */
   expire: () => Promise<void>;
@@ -82,12 +82,45 @@ const toStoredSession = (res: SessionResponse): StoredSession => ({
 let refreshing: Promise<string | null> | null = null;
 
 /**
- * Forgets everything the signed-in user loaded, so the next user on the
- * device never sees it (BR-ACC-02).
+ * How a session ends: the user signed out (BR-ACC-04), the account was
+ * deleted on this device (BR-ACC-05), or the API rejected the session.
  */
-const resetLocalData = async (): Promise<void> => {
+type SessionEnd = 'signedOut' | 'deleted' | 'expired';
+
+/**
+ * Ends the session on the device: forgets everything the user loaded, so the
+ * next user on the device never sees it (BR-ACC-02), and settles the
+ * account's database. Signing out or deleting the account deletes it
+ * (BR-ACC-04, BR-ACC-05), and signs out of Google, so the next sign-in can
+ * pick another account. An expired session deletes it only if every change
+ * has synced, and keeps it otherwise, so signing in again uploads them
+ * (BR-OFF-04). Signing out also ends the session on the server when it can;
+ * offline, the server's copy expires unused (BR-ACC-03).
+ */
+const endSession = async (end: SessionEnd): Promise<void> => {
+  const { session } = useAuth.getState();
+  if (end === 'signedOut' && session) {
+    // apiFetch refreshes the access token first if it has expired.
+    try {
+      await requestSignOut();
+    } catch {
+      // Offline: sign out on the device anyway.
+    }
+  }
+  if (end !== 'expired') {
+    await signOutOfGoogle();
+  }
   queryClient.clear();
   await clearSession();
+  useAuth.setState({ status: 'signedOut', session: null });
+  if (!session) {
+    return;
+  }
+  if (end === 'expired') {
+    useLocalData.getState().forgetIfSynced(session.user.id);
+  } else {
+    useLocalData.getState().forget(session.user.id);
+  }
 };
 
 /**
@@ -156,33 +189,18 @@ export const useAuth = create<AuthState>()((set, get) => ({
   },
 
   /**
-   * Signs out on this device (BR-ACC-04). The device forgets the session
-   * even if the API can't be reached; the server's copy then expires
-   * unused (BR-ACC-03).
+   * Signs out on this device and deletes the account's data from it
+   * (BR-ACC-04). The device forgets the session even if the API can't be
+   * reached; the server's copy then expires unused (BR-ACC-03).
    */
-  signOut: async () => {
-    if (get().session) {
-      // apiFetch refreshes the access token first if it has expired.
-      try {
-        await requestSignOut();
-      } catch {
-        // Offline: sign out on the device anyway.
-      }
-    }
-    await signOutOfGoogle();
-    await resetLocalData();
-    set({ status: 'signedOut', session: null });
-  },
+  signOut: () => endSession('signedOut'),
 
   /**
-   * Signs out on the device after `DELETE /me` deleted the account
-   * (BR-ACC-05). Its sessions are gone on the server, so nothing is sent.
+   * Signs out on the device after `DELETE /me` deleted the account, and
+   * deletes its data, unsynced changes included (BR-ACC-05). Its sessions
+   * are gone on the server, so nothing is sent.
    */
-  forgetDeleted: async () => {
-    await signOutOfGoogle();
-    await resetLocalData();
-    set({ status: 'signedOut', session: null });
-  },
+  forgetDeleted: () => endSession('deleted'),
 
   /**
    * Signs out on the device only, after the API rejected the session (it
@@ -191,14 +209,7 @@ export const useAuth = create<AuthState>()((set, get) => ({
    * leaves nothing on its other devices (BR-ACC-05). Safe to call more than
    * once.
    */
-  expire: async () => {
-    const userId = get().session?.user.id;
-    await resetLocalData();
-    set({ status: 'signedOut', session: null });
-    if (userId) {
-      useLocalData.getState().forgetIfSynced(userId);
-    }
-  },
+  expire: () => endSession('expired'),
 
   /**
    * Sends the refresh token to `POST /auth/refresh` and stores the new

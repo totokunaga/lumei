@@ -2,7 +2,6 @@
 // every Apple and Google sign-in linked to it, then deletes all of its data.
 // The device then forgets the session and its own copy of the data.
 import { deleteMe } from '@/api/generated';
-import { useLocalData } from '@/db/store';
 
 import { useAuth } from './store';
 
@@ -20,7 +19,6 @@ export type DeleteAccountResult = 'deleted' | 'unavailable' | 'network' | 'unkno
  * @returns `deleted`, or why nothing was deleted.
  */
 export const deleteAccount = async (): Promise<DeleteAccountResult> => {
-  const userId = useAuth.getState().session?.user.id;
   let res;
   try {
     res = await deleteMe();
@@ -34,8 +32,5 @@ export const deleteAccount = async (): Promise<DeleteAccountResult> => {
     return 'unknown';
   }
   await useAuth.getState().forgetDeleted();
-  if (userId) {
-    useLocalData.getState().forget(userId);
-  }
   return 'deleted';
 };
