@@ -2,7 +2,13 @@
 // changes today's status.
 import type { TFunction } from 'i18next';
 
-import type { PeriodSummary, TodayStatus, WeekStatus } from './calculations';
+import {
+  type PeriodRecords,
+  type PeriodSummary,
+  todayStatus,
+  type TodayStatus,
+  type WeekStatus,
+} from './calculations';
 import { addDays, type IsoDate, localToday } from './date';
 import { Fraction } from './fraction';
 import type { Minor } from './money';
@@ -44,6 +50,16 @@ export const clampSpentAt = (chosen: number, now: number, earliest: IsoDate): nu
  */
 export const isOverToday = (status: TodayStatus): boolean =>
   status.periodOverspend > 0 || (status.remainingToday ?? 0) < 0;
+
+/**
+ * Checks whether a period's records leave today over its allowance
+ * (`isOverToday`), e.g. once an expense is saved, which then gets the gentler
+ * haptic (BR-DSH-02).
+ * @param records The records of the period containing today; null without one.
+ * @returns True if today is over; false without a period.
+ */
+export const leavesTodayOver = (records: PeriodRecords | null, today: IsoDate): boolean =>
+  records !== null && isOverToday(todayStatus(records, today));
 
 /**
  * Describes when an expense happened, for the home screen's list

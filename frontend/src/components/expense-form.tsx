@@ -1,6 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as Haptics from 'expo-haptics';
-import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useMemo, useState } from 'react';
 import { Controller, useController, useForm, useWatch } from 'react-hook-form';
@@ -12,27 +11,24 @@ import { database } from '@/db/client';
 import { newId } from '@/db/ids';
 import {
   addExpense,
-  readAccount,
   readCategories,
   readCategory,
-  readFirstPeriodStart,
   readPeriodRecords,
   type StoredExpense,
   updateExpense,
 } from '@/db/records';
-import { todayStatus } from '@/domain/calculations';
 import { localToday } from '@/domain/date';
-import { clampSpentAt, isOverToday } from '@/domain/expense';
+import { clampSpentAt, leavesTodayOver } from '@/domain/expense';
 import { amountToText, type CurrencyCode, parseAmount } from '@/domain/money';
 import { type Coordinates, readLocation, useCaptureLocation } from '@/lib/location';
 import { announceExpenseAdded } from '@/lib/expense-added';
 
-import { DateTimeField } from './date-time-field';
 import { deleteExpenseWithUndo } from './delete-expense';
 import { LocationMap } from './location-map';
 import { PressableScale } from './pressable-scale';
-import { SheetAction, SheetFrame } from './sheet-frame';
+import { SheetAction, SheetFrame, useSheetClose } from './sheet-frame';
 import { TextField } from './text-field';
+import { useSheetBounds, WhenField } from './when-field';
 
 /** The form as typed: the amount stays text until it is saved. */
 interface Values {
@@ -78,11 +74,11 @@ interface ExpenseFormProps {
  */
 export function ExpenseForm({ expense }: ExpenseFormProps) {
   const { t } = useTranslation();
-  const router = useRouter();
-  const [failed, setFailed] = useState(false);
+  const { failed, saveAndClose, deleteAndClose } = useSheetClose();
+  const { currency, earliest } = useSheetBounds();
 
-  // Read once: the sheet records into the categories and period as they were when it opened.
-  const { currency, categories, earliest } = useMemo(() => {
+  // Read once: the sheet records into the categories as they were when it opened.
+  const categories = useMemo(() => {
     const db = database();
     const active = readCategories(db);
     // An expense in an archived category keeps it (BR-CAT-03), so it is offered too.
@@ -90,11 +86,7 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
       expense && !active.some((c) => c.id === expense.categoryId)
         ? readCategory(db, expense.categoryId)
         : null;
-    return {
-      currency: readAccount(db).currency,
-      categories: kept ? [kept, ...active] : active,
-      earliest: readFirstPeriodStart(db) ?? localToday(),
-    };
+    return kept ? [kept, ...active] : active;
     // Read once, as the sheet opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -117,7 +109,6 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
   const categoryId = useWatch({ control, name: 'categoryId' });
   const valid = parseAmount(amount, currency) !== null && categoryId !== '';
   const invalidAmount = amount.trim() !== '' && parseAmount(amount, currency) === null;
-  const [y, m, d] = earliest.split('-').map(Number);
 
   // Where it happened (BR-EXP-04): a new expense captures the device's
   // location, with permission, until the user moves, removes, or adds it.
@@ -145,7 +136,6 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
 
   /** Saves the expense, plays the haptic for where it leaves today, and closes the sheet. */
   const save = (values: Values) => {
-    const db = database();
     const now = Date.now();
     const saved = {
       amount: parseAmount(values.amount, currency)!,
@@ -156,36 +146,25 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
       latitude: shownLocation?.latitude ?? null,
       longitude: shownLocation?.longitude ?? null,
     };
-    try {
-      if (expense) {
-        updateExpense(db, expense.id, saved, now);
-      } else {
-        addExpense(db, saved, newId(), now);
-        announceExpenseAdded();
-      }
-    } catch {
-      setFailed(true);
-      return;
-    }
-    const today = localToday();
-    const records = readPeriodRecords(db, today);
-    const over = records !== null && isOverToday(todayStatus(records, today));
-    void Haptics.notificationAsync(
-      over ? Haptics.NotificationFeedbackType.Warning : Haptics.NotificationFeedbackType.Success,
+    saveAndClose(
+      () => {
+        if (expense) {
+          updateExpense(database(), expense.id, saved, now);
+        } else {
+          addExpense(database(), saved, newId(), now);
+          announceExpenseAdded();
+        }
+      },
+      () => {
+        const today = localToday();
+        const over = leavesTodayOver(readPeriodRecords(database(), today), today);
+        void Haptics.notificationAsync(
+          over
+            ? Haptics.NotificationFeedbackType.Warning
+            : Haptics.NotificationFeedbackType.Success,
+        );
+      },
     );
-    router.back();
-  };
-
-  /** Deletes the edited expense, closes the sheet, and offers to undo (BR-EXP-06). */
-  const remove = () => {
-    if (!expense) {
-      return;
-    }
-    if (!deleteExpenseWithUndo(expense.id, t('undo.expenseDeleted'))) {
-      setFailed(true);
-      return;
-    }
-    router.back();
   };
 
   return (
@@ -202,7 +181,16 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
       canSave={valid}
       onSave={() => void handleSubmit(save)()}
       actions={
-        expense && <SheetAction tone="danger" label={t('expense.sheetDelete')} onPress={remove} />
+        expense && (
+          <SheetAction
+            tone="danger"
+            label={t('expense.sheetDelete')}
+            // Offers to undo for a few seconds (BR-EXP-06).
+            onPress={() =>
+              deleteAndClose(() => deleteExpenseWithUndo(expense.id, t('undo.expenseDeleted')))
+            }
+          />
+        )
       }
     >
       <View className="gap-3">
@@ -285,24 +273,18 @@ export function ExpenseForm({ expense }: ExpenseFormProps) {
             )}
           />
         </View>
-        <View className="flex-row items-center justify-between gap-4 border-t border-gray-200 px-5 py-3 dark:border-gray-800">
-          <Text className="text-base font-medium text-black dark:text-white">
-            {t('expense.when')}
-          </Text>
-          <Controller
-            control={control}
-            name="spentAt"
-            render={({ field }) => (
-              <DateTimeField
-                label={t('expense.when')}
-                value={field.value}
-                onChange={(value) => field.onChange(clampSpentAt(value, Date.now(), earliest))}
-                min={new Date(y, m - 1, d)}
-                max={new Date()}
-              />
-            )}
-          />
-        </View>
+        <Controller
+          control={control}
+          name="spentAt"
+          render={({ field }) => (
+            <WhenField
+              value={field.value}
+              onChange={field.onChange}
+              earliest={earliest}
+              className="border-t border-gray-200 dark:border-gray-800"
+            />
+          )}
+        />
       </View>
 
       <View className="gap-3">

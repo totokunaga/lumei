@@ -1,6 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Alert, Text, View } from 'react-native';
@@ -21,7 +20,7 @@ import { CATEGORY_NAME_MAX, canArchive, isCategoryNameTaken } from '@/domain/cat
 
 import { EmojiField } from './emoji-field';
 import { ErrorText } from './error-text';
-import { SheetAction, SheetFrame } from './sheet-frame';
+import { SheetAction, SheetFrame, useSheetClose } from './sheet-frame';
 import { TextField } from './text-field';
 import { offerUndo } from './undo-banner';
 
@@ -51,8 +50,7 @@ interface CategoryFormProps {
  */
 export function CategoryForm({ category }: CategoryFormProps) {
   const { t } = useTranslation();
-  const router = useRouter();
-  const [failed, setFailed] = useState(false);
+  const { failed, saveAndClose } = useSheetClose();
   // Read once: the sheet checks names against the categories as they were when it opened.
   const existing = useMemo(() => readManagedCategories(database()), []);
   // How many expenses keep the category, which decides whether it can be deleted (BR-CAT-05).
@@ -71,41 +69,30 @@ export function CategoryForm({ category }: CategoryFormProps) {
   const valid = name.trim() !== '' && emoji !== '' && !taken;
 
   /** Saves the category, with a success haptic, and closes the sheet. */
-  const save = (values: Values) => {
-    const db = database();
-    try {
-      if (category) {
-        updateCategory(db, category.id, values, Date.now());
-      } else {
-        addCategory(db, values, newId(), Date.now());
-      }
-    } catch {
-      setFailed(true);
-      return;
-    }
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    router.back();
-  };
+  const save = (values: Values) =>
+    saveAndClose(() =>
+      category
+        ? updateCategory(database(), category.id, values, Date.now())
+        : addCategory(database(), values, newId(), Date.now()),
+    );
 
   /** Archives or unarchives the category and closes the sheet; archiving offers to undo. */
   const toggleArchived = () => {
     if (!category) {
       return;
     }
-    try {
-      setCategoryArchived(database(), category.id, !archived, Date.now());
-    } catch {
-      setFailed(true);
-      return;
-    }
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (!archived) {
-      offerUndo({
-        message: t('categories.archivedMessage', { name: category.name }),
-        undo: () => setCategoryArchived(database(), category.id, false, Date.now()),
-      });
-    }
-    router.back();
+    saveAndClose(
+      () => setCategoryArchived(database(), category.id, !archived, Date.now()),
+      () => {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        if (!archived) {
+          offerUndo({
+            message: t('categories.archivedMessage', { name: category.name }),
+            undo: () => setCategoryArchived(database(), category.id, false, Date.now()),
+          });
+        }
+      },
+    );
   };
 
   /**
@@ -127,22 +114,18 @@ export function CategoryForm({ category }: CategoryFormProps) {
       );
       return;
     }
-    let deleted: ManagedCategory | null;
-    try {
-      deleted = deleteCategory(database(), category.id, Date.now());
-    } catch {
-      setFailed(true);
-      return;
-    }
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (deleted) {
-      const gone = deleted;
-      offerUndo({
-        message: t('categories.deletedMessage', { name: gone.name }),
-        undo: () => restoreCategory(database(), gone, newId(), Date.now()),
-      });
-    }
-    router.back();
+    saveAndClose(
+      () => deleteCategory(database(), category.id, Date.now()),
+      (deleted) => {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        if (deleted) {
+          offerUndo({
+            message: t('categories.deletedMessage', { name: deleted.name }),
+            undo: () => restoreCategory(database(), deleted, newId(), Date.now()),
+          });
+        }
+      },
+    );
   };
 
   const lastActive = !archived && !canArchive(existing.active.length);

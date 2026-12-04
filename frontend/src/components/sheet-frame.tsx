@@ -1,6 +1,7 @@
+import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyboardAvoidingView, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +11,43 @@ import type { CurrencyCode } from '@/domain/money';
 import { AmountInput } from './amount-input';
 import { ErrorText } from './error-text';
 import { PressableScale } from './pressable-scale';
+
+/** Plays the haptic of a plain save. */
+const savedHaptic = () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+/**
+ * Runs a sheet's writes, each closing the sheet once it works (see
+ * `SheetFrame`). A write that fails leaves the sheet open, saying so.
+ * @returns `failed`, true once a write failed; `saveAndClose(write, then)`,
+ *   which runs `write`, then `then` with its result, a success haptic when
+ *   omitted, and closes the sheet; and `deleteAndClose(remove)`, which
+ *   closes it once `remove`, a delete that offers to undo, returns true.
+ */
+export function useSheetClose() {
+  const router = useRouter();
+  const [failed, setFailed] = useState(false);
+  /** Writes, follows up, e.g. with a haptic, and closes the sheet; says so if the write throws. */
+  const saveAndClose = <T,>(write: () => T, then: (result: T) => void = savedHaptic) => {
+    let result: T;
+    try {
+      result = write();
+    } catch {
+      setFailed(true);
+      return;
+    }
+    then(result);
+    router.back();
+  };
+  /** Deletes and closes the sheet; says so if the delete fails. */
+  const deleteAndClose = (remove: () => boolean) => {
+    if (!remove()) {
+      setFailed(true);
+      return;
+    }
+    router.back();
+  };
+  return { failed, saveAndClose, deleteAndClose };
+}
 
 /** Renders a sheet's round close button, which goes back without saving. */
 export function CloseButton() {

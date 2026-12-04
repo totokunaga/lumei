@@ -1,4 +1,4 @@
-import type { TodayStatus } from '@/domain/calculations';
+import type { PeriodRecords, TodayStatus } from '@/domain/calculations';
 import { Fraction } from '@/domain/fraction';
 import {
   allowanceUse,
@@ -10,6 +10,7 @@ import {
   formatExpenseTime,
   groupByDay,
   isOverToday,
+  leavesTodayOver,
   limitUse,
   todayUse,
   weekUse,
@@ -227,6 +228,39 @@ describe('todayUse (BR-DSH-01)', () => {
     },
   ])('is $name', ({ status: today, use }) => {
     expect(todayUse(today)).toBe(use);
+  });
+});
+
+describe('leavesTodayOver (BR-DSH-02)', () => {
+  // ¥150,000 to spend in November; on Nov 15, with 16 days left, ¥9,375 a day.
+  const november = (expenses: { date: string; amount: number }[]): PeriodRecords => ({
+    period: { start: '2026-11-01', end: '2026-11-30' },
+    income: [{ amount: 300_000, repeat: null }],
+    fixedExpenses: [{ amount: 100_000, repeat: null }],
+    savingTarget: 50_000,
+    expenses: expenses.map((expense) => ({ ...expense, isBigPurchase: false })),
+    extraIncome: [],
+  });
+
+  it.each([
+    { name: 'false without a period', records: null, expected: false },
+    {
+      name: 'false within today’s allowance',
+      records: november([{ date: '2026-11-15', amount: 2_000 }]),
+      expected: false,
+    },
+    {
+      name: 'true over today’s allowance',
+      records: november([{ date: '2026-11-15', amount: 10_000 }]),
+      expected: true,
+    },
+    {
+      name: 'true once the period is overspent',
+      records: november([{ date: '2026-11-10', amount: 160_000 }]),
+      expected: true,
+    },
+  ])('is $name', ({ records, expected }) => {
+    expect(leavesTodayOver(records, '2026-11-15')).toBe(expected);
   });
 });
 

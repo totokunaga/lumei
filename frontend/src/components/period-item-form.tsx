@@ -1,7 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import * as Haptics from 'expo-haptics';
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Controller, useController, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
@@ -27,7 +25,7 @@ import { defaultFirstCharge } from '@/domain/repeat';
 import { deleteFixedExpenseWithUndo, deletePlannedIncomeWithUndo } from './delete-expense';
 import { EmojiField } from './emoji-field';
 import { ErrorText } from './error-text';
-import { SheetAction, SheetFrame } from './sheet-frame';
+import { SheetAction, SheetFrame, useSheetClose } from './sheet-frame';
 import {
   isInvalidRepeat,
   readRepeat,
@@ -137,8 +135,7 @@ interface PeriodItemFormProps {
  */
 export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
   const { t } = useTranslation();
-  const router = useRouter();
-  const [failed, setFailed] = useState(false);
+  const { failed, saveAndClose, deleteAndClose } = useSheetClose();
   const config = KINDS[kind];
 
   // Read once, as the sheet opens.
@@ -174,7 +171,6 @@ export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
 
   /** Saves the item, with a success haptic, and closes the sheet. */
   const save = (values: Values) => {
-    const db = database();
     const now = Date.now();
     const fields = {
       // Cleared, it shows the default 💰 again.
@@ -184,30 +180,11 @@ export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
       note: values.note.trim() || null,
       repeat: readRepeat(values.repeat),
     };
-    try {
-      if (item) {
-        config.update(db, item.id, fields, now);
-      } else {
-        config.add(db, period.id, fields, newId(), now);
-      }
-    } catch {
-      setFailed(true);
-      return;
-    }
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    router.back();
-  };
-
-  /** Deletes the edited item, closes the sheet, and offers to undo. */
-  const remove = () => {
-    if (!item) {
-      return;
-    }
-    if (!config.deleteWithUndo(item.id, t(config.deleted))) {
-      setFailed(true);
-      return;
-    }
-    router.back();
+    saveAndClose(() =>
+      item
+        ? config.update(database(), item.id, fields, now)
+        : config.add(database(), period.id, fields, newId(), now),
+    );
   };
 
   const nameField = (
@@ -244,7 +221,14 @@ export function PeriodItemForm({ kind, period, item }: PeriodItemFormProps) {
       canSave={issues.length === 0}
       onSave={() => void handleSubmit(save)()}
       actions={
-        item && <SheetAction tone="danger" label={t('expense.sheetDelete')} onPress={remove} />
+        item && (
+          <SheetAction
+            tone="danger"
+            label={t('expense.sheetDelete')}
+            // Offers to undo for a few seconds.
+            onPress={() => deleteAndClose(() => config.deleteWithUndo(item.id, t(config.deleted)))}
+          />
+        )
       }
     >
       <View className="flex-row items-center gap-3">
