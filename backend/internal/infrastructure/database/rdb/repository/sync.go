@@ -527,7 +527,8 @@ func (w *syncWriter) CategoryNameTaken(ctx context.Context, name string, exceptI
 		Where("lower(btrim(name)) = lower(btrim(?))", name).
 		Exists(ctx)
 	if err != nil {
-		return false, fmt.Errorf("failed to look up category name %q: %w", name, err)
+		// The name stays out of the error, which is logged (BR-NFR-02).
+		return false, fmt.Errorf("failed to look up a category name: %w", err)
 	}
 	return taken, nil
 }
