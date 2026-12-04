@@ -3,10 +3,15 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/google/uuid"
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect/pgdialect"
 
 	"github.com/totokunaga/lumei/backend/internal/application"
 )
@@ -332,5 +337,112 @@ func TestSyncRepository_Changes(t *testing.T) {
 	runRepositoryTestCases(t, tests, newSyncRepoTestEnv,
 		func(ctx context.Context, m syncRepoMocks, _ struct{}) ([]application.StoredRow, error) {
 			return m.repo.Changes(ctx, repoUser.ID, 0, application.PullLimit)
+		})
+}
+
+// pgSyncEnv is a case's SyncRepository on the test database. hook sees every
+// statement repo sends. plain is a repository on the same database without
+// the hook, for a push that a case makes while one of repo's statements runs.
+type pgSyncEnv struct {
+	repo  *SyncRepository
+	plain *SyncRepository
+	db    *bun.DB
+	hook  *queryHook
+}
+
+func newPGSyncEnv(db *bun.DB, _ sqlmock.Sqlmock) pgSyncEnv {
+	hook := &queryHook{}
+	plain := bun.NewDB(db.DB, pgdialect.New())
+	db.AddQueryHook(hook)
+	return pgSyncEnv{repo: NewSyncRepository(db), plain: NewSyncRepository(plain), db: plain, hook: hook}
+}
+
+// savingAll returns an Apply callback that saves the rows in order.
+func savingAll(rows ...application.SyncRow) applyFunc {
+	return func(ctx context.Context, w application.SyncWriter) error {
+		for _, row := range rows {
+			if err := w.Save(ctx, row); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+// pulledIDs returns the IDs of the rows, in order.
+func pulledIDs(rows []application.StoredRow) []string {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.Row.ID)
+	}
+	return ids
+}
+
+// pullDuringPush is a pull while another device's push commits.
+type pullDuringPush struct {
+	// pushAfter is a table the pull reads. The push commits right after the
+	// pull's statement that reads it.
+	pushAfter application.SyncTable
+	push      []application.SyncRow
+}
+
+func TestSyncRepository_ChangesAgainstPostgres(t *testing.T) {
+	t.Parallel()
+
+	category := application.SyncRow{
+		ID: uuid.NewString(), UpdatedAt: 1,
+		Record: application.CategoryRecord{Name: "Coffee", Emoji: "☕"},
+	}
+	expense := application.SyncRow{
+		ID: uuid.NewString(), UpdatedAt: 1,
+		Record: application.ExpenseRecord{Amount: 1, CategoryID: category.ID, Date: "2026-11-05", SpentAt: 1},
+	}
+
+	tests := []testRepositoryInput[pullDuringPush, []string, pgSyncEnv]{
+		{
+			// Phone A renames a category and records an expense in it while
+			// phone B pulls. B's cursor must not pass the rename while B
+			// misses it (BR-OFF-03, finding F1 of the verify-offline-sync skill).
+			name: "a push that commits during a pull is pulled whole, by that pull or the next",
+			input: pullDuringPush{
+				pushAfter: application.TableCategories,
+				push:      []application.SyncRow{category, expense},
+			},
+			postgres:       true,
+			expectedOutput: []string{category.ID, expense.ID},
+			assertFunc:     assertOutput[[]string],
+		},
+	}
+
+	runRepositoryTestCases(t, tests, newPGSyncEnv,
+		func(ctx context.Context, env pgSyncEnv, in pullDuringPush) ([]string, error) {
+			userID, err := newTestUser(ctx, env.db)
+			if err != nil {
+				return nil, err
+			}
+			var once sync.Once
+			var pushErr error
+			env.hook.after = func(ctx context.Context, query string) {
+				if strings.Contains(query, fmt.Sprintf("FROM %q", in.pushAfter)) {
+					once.Do(func() { pushErr = env.plain.Apply(ctx, userID, savingAll(in.push...)) })
+				}
+			}
+
+			first, err := env.repo.Changes(ctx, userID, 0, application.PullLimit)
+			if err != nil {
+				return nil, err
+			}
+			if pushErr != nil {
+				return nil, pushErr
+			}
+			cursor := int64(0)
+			if len(first) > 0 {
+				cursor = first[len(first)-1].ChangeSeq
+			}
+			next, err := env.repo.Changes(ctx, userID, cursor, application.PullLimit)
+			if err != nil {
+				return nil, err
+			}
+			return append(pulledIDs(first), pulledIDs(next)...), nil
 		})
 }
