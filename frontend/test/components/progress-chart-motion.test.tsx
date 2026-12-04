@@ -80,4 +80,28 @@ describe('ProgressChart’s marks when the numbers change', () => {
     expect(midway.lineEnd).toBeGreaterThan(after.lineEnd);
     expect(after.lineEnd).toBeCloseTo(after.dot, 0);
   });
+
+  it('keeps moving when a write reads the same numbers again midway', async () => {
+    const chart = (today: number) => progressChart(records(today), '2026-11-03', 'daysLeft');
+    const { rerender } = await render(<ProgressChart chart={chart(1_000)} money={money} />);
+    await fireEvent(screen.getByTestId('chart-plot'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 150 } },
+    });
+    await wait(2_000);
+    await rerender(<ProgressChart chart={chart(20_000)} money={money} />);
+    await wait(150);
+    const midway = marks();
+
+    // Another write, e.g. a sync, builds an equal chart.
+    await rerender(<ProgressChart chart={chart(20_000)} money={money} />);
+    await wait(16);
+    const next = marks();
+    await wait(600);
+    const after = marks();
+
+    // The move carries on from where it was, rather than jumping to its end.
+    expect(next.lineEnd).toBeLessThanOrEqual(midway.lineEnd);
+    expect(next.lineEnd).toBeGreaterThan(after.lineEnd + 1);
+    expect(after.lineEnd).toBeCloseTo(after.dot, 0);
+  });
 });

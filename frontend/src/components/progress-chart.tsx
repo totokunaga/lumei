@@ -91,6 +91,15 @@ interface Marks {
   cumulative: number[];
 }
 
+/**
+ * Checks whether two sets of marks have the same heights, day by day.
+ * @returns True if every bar, limit, and spending-so-far height is equal.
+ */
+const sameMarks = (a: Marks, b: Marks): boolean => {
+  const same = (x: number[], y: number[]) => x.length === y.length && x.every((v, i) => v === y[i]);
+  return same(a.bar, b.bar) && same(a.limit, b.limit) && same(a.cumulative, b.cumulative);
+};
+
 /** The heading's color for each band. */
 const STATUS_TEXT = {
   low: 'text-emerald-600 dark:text-emerald-300',
@@ -167,6 +176,11 @@ export function ProgressChart({ chart, money, ended = false, onOpenDay }: Progre
   const reveal = useSharedValue(reduceMotion ? 1 : 0);
   useEffect(() => {
     const previous = to.get();
+    // A write that leaves the numbers as they were, e.g. a sync, builds an
+    // equal chart: the marks keep moving, or stay, where they are.
+    if (sameMarks(previous, geometry)) {
+      return;
+    }
     const sameDays = previous.bar.length === geometry.bar.length;
     from.set(sameDays ? previous : geometry);
     to.set({ bar: geometry.bar, limit: geometry.limit, cumulative: geometry.cumulative });
