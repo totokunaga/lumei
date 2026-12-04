@@ -39,7 +39,7 @@ The iOS Add Expense shortcut (BR-EXP-12) records expenses with its own Swift cod
 
 | React Native | Swift |
 |--------------|-------|
-| Writing an expense: `addExpense` and the sync columns in `frontend/src/db/` (`records.ts`, `schema.ts`, migrations in `frontend/drizzle/`) | `ExpenseStore.addExpense` |
+| Writing an expense: `addExpense` and the sync columns in `frontend/src/db/` (`records/expenses.ts`, `records/write.ts`, `schema.ts`, migrations in `frontend/drizzle/`) | `ExpenseStore.addExpense` |
 | Record IDs: `newId()` in `frontend/src/db/ids.ts` | `newRecordID` |
 | An expense's date: `expenseDate` in `frontend/src/domain/expense.ts` (BR-EXP-02) | `expenseDate` |
 | Amount rules and currency decimals: `parseAmount` and `CURRENCIES` in `frontend/src/domain/money.ts` (BR-EXP-08) | `minorUnits`, and the account the app shares in `frontend/src/lib/expense-shortcut.ts` |

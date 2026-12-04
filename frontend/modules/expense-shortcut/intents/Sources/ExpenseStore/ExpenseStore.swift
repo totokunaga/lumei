@@ -1,6 +1,6 @@
 // Records an expense from the "Add Expense" shortcut (BR-EXP-12) straight into
 // the account's SQLite database, while the app's JavaScript isn't running. It
-// writes the row the way `addExpense` in `src/db/records.ts` does: pending for
+// writes the row the way `addExpense` in `src/db/records/` does: pending for
 // sync, at revision 1, dated by the device's time zone (BR-EXP-02), so the
 // sync engine pushes it like any other offline expense (BR-OFF-01).
 //

@@ -1,6 +1,6 @@
 ---
 name: verify-offline-sync
-description: Model-check Lumei's offline sync (push, pull, conflict rules, and the BR-CAT-05 category exception) with TLA+ after any change to the sync engine, the sync endpoints, the conflict rules, or the expense and category writes. Use before finishing a change to frontend/src/sync/, frontend/src/domain/sync.ts, the expense or category writes in frontend/src/db/records.ts, backend/internal/application/sync.go, or backend/internal/infrastructure/database/rdb/repository/sync.go, or when asked whether sync can lose a change, diverge between devices, or orphan an expense's category.
+description: Model-check Lumei's offline sync (push, pull, conflict rules, and the BR-CAT-05 category exception) with TLA+ after any change to the sync engine, the sync endpoints, the conflict rules, or the expense and category writes. Use before finishing a change to frontend/src/sync/, frontend/src/domain/sync.ts, the expense or category writes in frontend/src/db/records/, backend/internal/application/sync.go, or backend/internal/infrastructure/database/rdb/repository/sync.go, or when asked whether sync can lose a change, diverge between devices, or orphan an expense's category.
 ---
 
 # Verify offline sync
@@ -61,7 +61,7 @@ If your diff touches a function in `scripts/coverage.txt`, or changes what a ste
 | `StartCycle`, one cycle per device | `requestSync` in `frontend/src/sync/scheduler.ts` |
 | `PullReadCategories`, `PullReadExpenses` | `SyncRepository.Changes`: one SELECT per table (`changesOf`), outside any transaction, categories before expenses as in `readers` |
 | `PullApplied`, `Keep` | `pull` and `applyPulled` in engine.ts: the page and the cursor in one SQLite transaction |
-| `Write`, `pend`, `rev` | `created` and `changed` in `frontend/src/db/records.ts` |
+| `Write`, `pend`, `rev` | `write`, with `created` and `changed`, in `frontend/src/db/records/write.ts`: one transaction per write |
 | `AddExpense`, `EditExpense`, `DeleteExpense` | `addExpense` (picker offers `readCategories`), `updateExpense`, `deleteExpense` (BR-EXP-01, BR-EXP-06). The iOS shortcut's `ExpenseStore.addExpense` (BR-EXP-12) writes the same kind of row. |
 | `AddCategory`, `EditCategory`, `ToggleArchived`, `DeleteCategory` | `addCategory`, `updateCategory`/`reorderCategories`, `setCategoryArchived` (last active can't be archived), `deleteCategory` after `countCategoryExpenses` is 0 (BR-CAT-02, BR-CAT-03, BR-CAT-05) |
 

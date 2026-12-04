@@ -8,6 +8,8 @@ import { ScrollView, View } from 'react-native';
 import { useAuth } from '@/auth/store';
 import { database } from '@/db/client';
 import * as records from '@/db/records';
+// The module that owns `saveSetup`, whose export a spy can replace.
+import * as account from '@/db/records/account';
 import { categories, fixedExpenses, incomes, periods, savingTargets } from '@/db/schema';
 import { useLocalData } from '@/db/store';
 import { localToday } from '@/domain/date';
@@ -479,7 +481,7 @@ describe('Setup (BR-ACC-06)', () => {
   });
 
   it('stays on the last step and says so when saving fails', async () => {
-    jest.spyOn(records, 'saveSetup').mockImplementation(() => {
+    jest.spyOn(account, 'saveSetup').mockImplementation(() => {
       throw new Error('disk full');
     });
     await openSetup();
